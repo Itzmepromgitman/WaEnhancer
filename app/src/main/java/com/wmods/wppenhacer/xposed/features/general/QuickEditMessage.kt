@@ -114,7 +114,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         val key = fMessage.key
-        val rawJid = key.remoteJid.phoneRawString ?: key.remoteJid.toString()
+        val rawJid = extractExactRawJid(key)
         if (rawJid.isEmpty() || key.messageID.isEmpty()) {
             if (existing != null && existing.visibility != View.GONE) {
                 existing.visibility = View.GONE
@@ -208,10 +208,12 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         button.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
                     v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE).alpha(ACTIVE_ALPHA)
                         .setDuration(PRESS_ANIM_MS).start()
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(false)
                     v.animate().scaleX(1f).scaleY(1f).alpha(IDLE_ALPHA)
                         .setDuration(RELEASE_ANIM_MS).start()
                 }
@@ -291,6 +293,33 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         button.drawable?.setTint(cachedIconTint)
     }
 
+    private var keyJidField: java.lang.reflect.Field? = null
+    private var jidRawStringMethod: java.lang.reflect.Method? = null
+
+    private fun extractExactRawJid(key: FMessageWpp.Key): String {
+        val rawKey = key.thisObject
+        if (rawKey != null) {
+            try {
+                val field = keyJidField ?: rawKey.javaClass.getDeclaredField("A00").apply {
+                    isAccessible = true
+                }.also { keyJidField = it }
+                val jidObj = field.get(rawKey)
+                if (jidObj != null) {
+                    val method = jidRawStringMethod ?: jidObj.javaClass.getMethod("getRawString").also {
+                        jidRawStringMethod = it
+                    }
+                    val raw = method.invoke(jidObj) as? String
+                    if (!raw.isNullOrEmpty()) return raw
+                }
+            } catch (_: Throwable) {
+                // Fall back to UserJid properties below.
+            }
+        }
+        return key.remoteJid.userRawString
+            ?: key.remoteJid.phoneRawString
+            ?: key.remoteJid.toString()
+    }
+
     private fun launchNativeEdit(context: Context, messageId: String, remoteJid: String) {
         val activity = WppCore.getCurrentActivity() ?: context
         try {
@@ -304,7 +333,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
             }
             activity.startActivity(intent)
         } catch (e: Throwable) {
-            log("Failed to launch EditMessageActivity: ${e.message}")
+            log("Failed to launch EditMessageActivity (jid=$remoteJid, id=$messageId): ${e.message}")
         }
     }
 
