@@ -7,17 +7,13 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.PorterDuff
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.RelativeLayout
 import androidx.core.content.ContextCompat
 import com.wmods.wppenhacer.R
 import com.wmods.wppenhacer.xposed.core.Feature
@@ -31,11 +27,14 @@ import com.wmods.wppenhacer.xposed.utils.Utils
  * Adds a lightweight, semi-transparent pencil button on the left side of freshly sent messages
  * for instant one-tap launch into WhatsApp's native EditMessageActivity.
  *
- * Hot-path design:
- * - Zero DexKit lookups at startup (uses verified plain-string Intent extras from WA 2.27.1.71).
- * - Unconditional registration gated by a @Volatile flag refreshed on Activity STARTED/RESUMED.
- * - One recycled ImageView + one EditState holder per row (no per-bind lambda/drawable allocations).
- * - Pure GPU translationX/translationY positioning when parent is not a RelativeLayout.
+ * Verified against WhatsApp 2.27.1.71:
+ * - ConversationRow (X.K6W / BubbleRelativeLayout) extends raw android.view.ViewGroup and its
+ *   onLayout ONLY positions its own known field-referenced children (main_layout, etc.).
+ *   Any extra child added via row.addView() stays 0x0 unless we explicitly measure() and
+ *   layout() it relative to main_layout.
+ * - Launches com.whatsapp.conversation.EditMessageActivity using plain-string Intent extras
+ *   verified in X.1P2.A02 (classes.dex) & classes11.dex:
+ *   message_source_type="CHAT", fMessageKeyId, fMessageKeyFromMe, fMessageKeyJid.
  */
 class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
     Feature(loader, preferences) {
@@ -54,12 +53,13 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
     private var mainLayoutId: Int = 0
     private var messageTextId: Int = 0
     private var captionId: Int = 0
-    private var statusId: Int = 0
     private var iconSizePx: Int = 0
     private var iconPadPx: Int = 0
     private var sideGapPx: Int = 0
     private var bottomOffsetPx: Int = 0
+    private var exactMeasureSpec: Int = 0
     private var lastLaunchElapsedMs: Long = 0L
+    private var loggedTimestampWarning: Boolean = false
 
     private var cachedDarkMode: Boolean? = null
     private var cachedBgState: Drawable.ConstantState? = null
@@ -70,13 +70,18 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         mainLayoutId = Utils.getID("main_layout", "id")
         messageTextId = Utils.getID("message_text", "id")
         captionId = Utils.getID("caption", "id")
-        statusId = Utils.getID("status", "id")
 
         val density = Utils.application.resources.displayMetrics.density
         iconSizePx = (ICON_SIZE_DP * density + 0.5f).toInt()
         iconPadPx = (ICON_PAD_DP * density + 0.5f).toInt()
         sideGapPx = (SIDE_GAP_DP * density + 0.5f).toInt()
         bottomOffsetPx = (BOTTOM_OFFSET_DP * density + 0.5f).toInt()
+        exactMeasureSpec = View.MeasureSpec.makeMeasureSpec(iconSizePx, View.MeasureSpec.EXACTLY)
+
+        if (mainLayoutId == 0) {
+            log("main_layout resource ID not found; QuickEditMessage inactive")
+            return
+        }
 
         // Keep @Volatile enabled fresh without hitting SharedPreferences on every row bind.
         WppCore.addListenerActivity { _, type ->
@@ -90,14 +95,18 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         ConversationItemListener.addListener(object :
             ConversationItemListener.OnConversationItemListener {
             override fun onItemBind(fMessage: FMessageWpp, viewGroup: ViewGroup) {
-                bindButton(fMessage, viewGroup)
+                try {
+                    bindButton(fMessage, viewGroup)
+                } catch (e: Throwable) {
+                    log(e)
+                }
             }
         })
     }
 
     private fun bindButton(fMessage: FMessageWpp, row: ViewGroup) {
         val existing = row.getTag(TAG_BUTTON_KEY) as? ImageView
-        if (!enabled || mainLayoutId == 0 || !isEligibleForQuickEdit(fMessage, row)) {
+        if (!enabled || !isEligibleForQuickEdit(fMessage, row)) {
             if (existing != null && existing.visibility != View.GONE) {
                 existing.visibility = View.GONE
             }
@@ -132,16 +141,12 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         if (state.anchor !== mainLayout) {
             state.anchor?.let { prev -> state.layoutListener?.let(prev::removeOnLayoutChangeListener) }
             state.anchor = mainLayout
-            val parent = mainLayout.parent
-            if (parent !is RelativeLayout || mainLayout.id == View.NO_ID) {
-                val listener = state.layoutListener ?: View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                    positionOverlay(button, mainLayout, row)
-                }.also { state.layoutListener = it }
-                mainLayout.addOnLayoutChangeListener(listener)
-                positionOverlay(button, mainLayout, row)
-            }
-        } else if (state.layoutListener != null) {
-            positionOverlay(button, mainLayout, row)
+            val listener = state.layoutListener ?: View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                if (button.visibility == View.VISIBLE) {
+                    layoutNextToBubble(button, mainLayout, row)
+                }
+            }.also { state.layoutListener = it }
+            mainLayout.addOnLayoutChangeListener(listener)
         }
 
         applyThemeIfNeeded(button, row.context)
@@ -151,6 +156,9 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
             button.scaleY = 1f
             button.visibility = View.VISIBLE
         }
+        // Always ensure explicit measure/layout because BubbleRelativeLayout (X.K6W) skips unknown children.
+        button.bringToFront()
+        layoutNextToBubble(button, mainLayout, row)
     }
 
     private fun isEligibleForQuickEdit(fMessage: FMessageWpp, row: ViewGroup): Boolean {
@@ -158,17 +166,17 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         if (!key.isFromMe) return false
 
         val ts = fMessage.timeStamp
-        if (ts <= 0L) return false
-        val age = System.currentTimeMillis() - ts
-        if (age < 0L || age >= EDIT_WINDOW_MS) return false
-
-        // Must be a sent message row with a visible delivery/status tick (excludes system rows).
-        if (statusId != 0 && row.findViewById<View?>(statusId) == null) return false
+        if (ts > 0L) {
+            val age = System.currentTimeMillis() - ts
+            if (age < -CLOCK_SKEW_MS || age >= EDIT_WINDOW_MS) return false
+        } else if (!loggedTimestampWarning) {
+            loggedTimestampWarning = true
+            log("fMessage.timeStamp unavailable ($ts); allowing quick edit icon on sent text rows")
+        }
 
         // Must contain editable text or media caption.
-        val hasText = (messageTextId != 0 && row.findViewById<View?>(messageTextId) != null) ||
+        return (messageTextId != 0 && row.findViewById<View?>(messageTextId) != null) ||
             (captionId != 0 && row.findViewById<View?>(captionId) != null)
-        return hasText
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -183,11 +191,16 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
             isClickable = true
             isFocusable = false
             contentDescription = "Quick edit message"
-            elevation = 2f
-            val drawable = ContextCompat.getDrawable(
-                FeatureLoader.moduleContext,
-                R.drawable.ic_quick_edit_pencil
-            )?.mutate()
+            elevation = 4f
+            val drawable = runCatching {
+                ContextCompat.getDrawable(
+                    FeatureLoader.moduleContext,
+                    R.drawable.ic_quick_edit_pencil
+                )?.mutate()
+            }.onFailure {
+                log("Failed to load ic_quick_edit_pencil: ${it.message}")
+            }.getOrNull()
+                ?: ContextCompat.getDrawable(ctx, android.R.drawable.ic_menu_edit)?.mutate()
             if (drawable != null) setImageDrawable(drawable)
         }
 
@@ -215,40 +228,26 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
             launchNativeEdit(v.context, s.messageId, s.remoteJid)
         }
 
-        val bubbleParent = mainLayout.parent
-        if (bubbleParent is RelativeLayout && mainLayout.id != View.NO_ID) {
-            val lp = RelativeLayout.LayoutParams(iconSizePx, iconSizePx).apply {
-                addRule(RelativeLayout.LEFT_OF, mainLayout.id)
-                addRule(RelativeLayout.ALIGN_BOTTOM, mainLayout.id)
-                rightMargin = sideGapPx
-                bottomMargin = bottomOffsetPx
-            }
-            bubbleParent.addView(button, lp)
-        } else {
-            val lp = when (row) {
-                is FrameLayout -> FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.TOP or Gravity.START)
-                else -> ViewGroup.LayoutParams(iconSizePx, iconSizePx)
-            }
-            row.addView(button, lp)
-            positionOverlay(button, mainLayout, row)
-        }
-
+        // Add directly to row (X.K6W / BubbleRelativeLayout) with explicit size.
+        row.addView(button, ViewGroup.LayoutParams(iconSizePx, iconSizePx))
+        button.measure(exactMeasureSpec, exactMeasureSpec)
+        layoutNextToBubble(button, mainLayout, row)
         return button
     }
 
-    private fun positionOverlay(button: ImageView, mainLayout: View, row: ViewGroup) {
+    private fun layoutNextToBubble(button: ImageView, mainLayout: View, row: ViewGroup) {
         if (mainLayout.width == 0 || mainLayout.height == 0) {
             mainLayout.post {
-                if (mainLayout.width > 0 && button.parent === row) {
-                    applyTranslation(button, mainLayout, row)
+                if (button.visibility == View.VISIBLE && button.parent === row && mainLayout.width > 0) {
+                    applyExactBounds(button, mainLayout, row)
                 }
             }
             return
         }
-        applyTranslation(button, mainLayout, row)
+        applyExactBounds(button, mainLayout, row)
     }
 
-    private fun applyTranslation(button: ImageView, mainLayout: View, row: ViewGroup) {
+    private fun applyExactBounds(button: ImageView, mainLayout: View, row: ViewGroup) {
         var left = mainLayout.left
         var top = mainLayout.top
         var p = mainLayout.parent
@@ -257,10 +256,20 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
             top += p.top
             p = p.parent
         }
-        val targetX = (left - iconSizePx - sideGapPx).coerceAtLeast(0).toFloat()
-        val targetY = (top + mainLayout.height - iconSizePx - bottomOffsetPx).coerceAtLeast(0).toFloat()
-        button.translationX = targetX
-        button.translationY = targetY
+
+        val targetLeft = (left - iconSizePx - sideGapPx).coerceAtLeast(0)
+        val targetTop = (top + mainLayout.height - iconSizePx - bottomOffsetPx).coerceAtLeast(0)
+
+        if (button.measuredWidth != iconSizePx || button.measuredHeight != iconSizePx) {
+            button.measure(exactMeasureSpec, exactMeasureSpec)
+        }
+        if (button.left != targetLeft ||
+            button.top != targetTop ||
+            button.right != targetLeft + iconSizePx ||
+            button.bottom != targetTop + iconSizePx
+        ) {
+            button.layout(targetLeft, targetTop, targetLeft + iconSizePx, targetTop + iconSizePx)
+        }
     }
 
     private fun applyThemeIfNeeded(button: ImageView, context: Context) {
@@ -269,7 +278,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         if (cachedDarkMode != isDark || cachedBgState == null) {
             cachedDarkMode = isDark
             cachedIconTint = if (isDark) Color.WHITE else 0xFF111B21.toInt()
-            val bgColor = if (isDark) 0x66000000 else 0x55FFFFFF
+            val bgColor = if (isDark) 0x73000000 else 0x66FFFFFF
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(bgColor)
@@ -279,8 +288,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         if (button.background == null) {
             button.background = cachedBgState?.newDrawable()
         }
-        @Suppress("DEPRECATION")
-        button.drawable?.setColorFilter(cachedIconTint, PorterDuff.Mode.SRC_IN)
+        button.drawable?.setTint(cachedIconTint)
     }
 
     private fun launchNativeEdit(context: Context, messageId: String, remoteJid: String) {
@@ -315,6 +323,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
 
         // WhatsApp allows editing sent messages within 15 minutes (10s safety margin).
         private const val EDIT_WINDOW_MS = 14L * 60L * 1000L + 50L * 1000L
+        private const val CLOCK_SKEW_MS = 60_000L
         private const val LAUNCH_DEBOUNCE_MS = 300L
 
         private const val ICON_SIZE_DP = 28f
@@ -322,7 +331,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         private const val SIDE_GAP_DP = 6f
         private const val BOTTOM_OFFSET_DP = 6f
 
-        private const val IDLE_ALPHA = 0.50f
+        private const val IDLE_ALPHA = 0.58f
         private const val ACTIVE_ALPHA = 0.96f
         private const val PRESS_SCALE = 0.88f
         private const val PRESS_ANIM_MS = 65L
