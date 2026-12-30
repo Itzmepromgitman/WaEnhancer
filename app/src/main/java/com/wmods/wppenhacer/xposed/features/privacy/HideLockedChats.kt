@@ -324,27 +324,28 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     }
 
     private fun openLockedChats(activity: Activity) {
-        val captured = capturedLockedRowRef?.get()
-        if (captured != null) {
-            val target = findClickableTarget(captured)
-            val clicked = runCatching { target?.performClick() == true }.getOrDefault(false)
-            if (clicked) {
-                log("Opened Locked Chats via captured row click")
-                return
-            }
-        }
-
         try {
             val targetClass = lockedActivityClass ?: resolveLockedConversationsActivity()
             lockedActivityClass = targetClass
             val className = targetClass?.name ?: DEFAULT_LOCKED_ACTIVITY
             val intent = Intent().apply {
-                setClassName(Utils.application.packageName, className)
+                setClassName(activity.packageName, className)
                 addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             activity.startActivity(intent)
+            log("Opened Locked Chats via startActivity($className)")
+            return
         } catch (t: Throwable) {
             log(t)
+            val captured = capturedLockedRowRef?.get()
+            if (captured != null) {
+                val target = findClickableTarget(captured)
+                val clicked = runCatching { target?.performClick() == true }.getOrDefault(false)
+                if (clicked) {
+                    log("Opened Locked Chats via fallback captured row click")
+                    return
+                }
+            }
             Utils.showToast("Unable to open locked chats: ${t.message}")
         }
     }

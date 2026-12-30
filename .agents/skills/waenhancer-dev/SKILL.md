@@ -102,7 +102,11 @@ Verified IDs & classes inside WhatsApp `2.27.1.71`:
    - Use `@Volatile` single-entry cache for frequent per-activity touch hooks.
 6. **Never swallow hook failures silently:**
    Use `log(...)` (not `logDebug(...)`) for hook setup errors so LSPosed logs show the exact cause immediately.
-7. **Persistent APK signing & upstream sync:**
+7. **Always launch `LockedConversationsActivity` directly before `performClick()` fallback:**
+   Calling `performClick()` on a hidden/collapsed row (or climbing to its parent) can return `true` from an unrelated/no-op listener and silently abort without opening Locked Chats. Follow `CustomToolbar.kt`: call `activity.startActivity(Intent().setClassName(activity.packageName, className))` first, and only fall back to `performClick()` if `startActivity` throws.
+8. **LSPatch / Integrated APK Mode:**
+   When WaEnhancer is embedded directly inside WhatsApp's APK, installing a new WaEnhancer APK on top only updates the settings UI — WhatsApp keeps running the old embedded hook code until re-patched (or switched to **Local mode**).
+9. **Persistent APK signing & upstream sync:**
    - Releases are signed using GitHub Actions secrets `KEY_STORE`, `KEY_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD`. Never regenerate or delete these secrets or future APKs won't install on top of existing installs.
    - Release tags use `custom-<version>-<sha>`. Always parse commit hash via `tagName.substringAfterLast("-")`.
 
