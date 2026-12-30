@@ -60,7 +60,7 @@ Never commit downloaded `.apk` files into the repository (keep them in scratch o
 
 | Feature | Key | Main File | Key Hooks Used |
 | --- | --- | --- | --- |
-| Hide Locked Chats | `hide_locked_chats` | `xposed/features/privacy/HideLockedChats.kt` | `ViewStub.inflate()` on `conversations_swipe_to_reveal_locked_chats_stub` (`0x7f0b1206`), `Unobfuscator.loadLockedChatsContainerClass` (`setOnLockedChatsInflateListener`), `MenuHome` (`HomeButton.LOCKED_CHATS`), `Activity::class.java.dispatchTouchEvent` (double left swipe with `rawX`/`rawY` + `ACTION_CANCEL`), `ListView.addHeaderView`, BFS + `OnGlobalLayoutListener` safety net |
+| Hide Locked Chats | `hide_locked_chats` | `xposed/features/privacy/HideLockedChats.kt` | `ViewStub.inflate()` on `conversations_swipe_to_reveal_locked_chats_stub` (`0x7f0b1206`), `Unobfuscator.loadLockedChatsContainerClass` (`setOnLockedChatsInflateListener`), `MenuHome` (`HomeButton.LOCKED_CHATS`), `Activity::class.java.dispatchTouchEvent` (double right swipe with `rawX`/`rawY` + `ACTION_MOVE` + `ACTION_CANCEL`), `BiometricPrompt` / `KeyguardManager` auth gate, `ListView.addHeaderView`, BFS + `OnGlobalLayoutListener` safety net |
 | Custom Profile Photo | `custom_profile_photo` | `xposed/features/media/CustomProfilePhoto.kt` | `ContactItemListener.contactListeners` + circular `LruCache`, `Unobfuscator.loadGetProfilePhotoMethod` (`ConcurrentHashMap` index + bypass flag for real photo), `ContactInfoActivity` / `GroupChatInfoActivity` card + 3-dot menu fallback |
 | Fork Auto-Updater | — | `UpdateChecker.kt`, `HomeFragment.kt`, `AboutActivity.kt` | Points to `Itzmepromgitman/WaEnhancer/releases/latest`, parses hash via `substringAfterLast("-")`, opens direct `.apk` download URL |
 

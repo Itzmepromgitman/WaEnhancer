@@ -86,7 +86,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     private var downTimestamp: Long = 0L
 
     @Volatile
-    private var lastLeftSwipeMs: Long = 0L
+    private var lastRightSwipeMs: Long = 0L
 
     @Volatile
     private var lastGestureConsumedSwipe: Boolean = false
@@ -340,16 +340,16 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
                 val diffX = event.rawX - downRawX
                 val diffY = event.rawY - downRawY
                 val minDistancePx = SWIPE_MIN_DISTANCE_DP * activity.resources.displayMetrics.density
-                if (!shouldCountAsLeftSwipe(diffX, diffY, minDistancePx)) return
+                if (!shouldCountAsRightSwipe(diffX, diffY, minDistancePx)) return
 
                 lastGestureConsumedSwipe = true
-                val prev = lastLeftSwipeMs
+                val prev = lastRightSwipeMs
                 if (prev > 0L && now - prev <= DOUBLE_SWIPE_WINDOW_MS) {
-                    lastLeftSwipeMs = 0L
-                    log("Double left swipe detected -> authenticating for Locked Chats")
+                    lastRightSwipeMs = 0L
+                    log("Double right swipe detected -> authenticating for Locked Chats")
                     openLockedChats(activity)
                 } else {
-                    lastLeftSwipeMs = now
+                    lastRightSwipeMs = now
                 }
             }
         }
@@ -715,8 +715,8 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         )
 
         @JvmStatic
-        fun shouldCountAsLeftSwipe(diffX: Float, diffY: Float, minDistancePx: Float): Boolean {
-            return diffX < -minDistancePx && abs(diffX) > abs(diffY) * SWIPE_AXIS_RATIO
+        fun shouldCountAsRightSwipe(diffX: Float, diffY: Float, minDistancePx: Float): Boolean {
+            return diffX > minDistancePx && abs(diffX) > abs(diffY) * SWIPE_AXIS_RATIO
         }
 
         @JvmStatic
