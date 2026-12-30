@@ -126,7 +126,10 @@ class HomeFragment : BaseFragment() {
 
         binding.updateCard.setOnClickListener { view ->
             animateClick(view)
-            Utils.openLink(requireActivity(), "https://t.me/waenhancher")
+            Utils.openLink(
+                requireActivity(),
+                latestUpdateUrl ?: "https://github.com/Itzmepromgitman/WaEnhancer/releases/latest"
+            )
         }
 
         binding.diagBtn.setOnClickListener { view ->
@@ -505,6 +508,9 @@ class HomeFragment : BaseFragment() {
         activity.sendBroadcast(checkWpp)
     }
 
+    @Volatile
+    private var latestUpdateUrl: String? = null
+
     private fun checkForUpdates() {
         if (context == null) return
         binding.updateSummary.text = getString(R.string.current_version_s, BuildConfig.VERSION_NAME)
@@ -517,7 +523,7 @@ class HomeFragment : BaseFragment() {
                     .build()
 
                 val request = Request.Builder()
-                    .url("https://api.github.com/repos/Waenhancer-Dev/WaEnhancer/releases/latest")
+                    .url("https://api.github.com/repos/Itzmepromgitman/WaEnhancer/releases/latest")
                     .build()
 
                 client.newCall(request).execute().use { response ->
@@ -536,8 +542,17 @@ class HomeFragment : BaseFragment() {
                         return@use
                     }
 
-                    val parts = tagName.split("-")
-                    val hash = if (parts.size > 1) parts[1].trim() else ""
+                    val assets = release.optJSONArray("assets")
+                    val apkUrl = if (assets != null && assets.length() > 0) {
+                        (0 until assets.length())
+                            .mapNotNull { assets.optJSONObject(it)?.optString("browser_download_url", "") }
+                            .firstOrNull { it.endsWith(".apk", ignoreCase = true) }
+                    } else null
+                    latestUpdateUrl = apkUrl?.takeIf { it.isNotBlank() }
+                        ?: release.optString("html_url", "").ifBlank { null }
+
+                    // Supports both "custom-1.7.2-<sha>" and "1.7.2-<sha>" tags
+                    val hash = tagName.substringAfterLast("-").trim()
                     val isNewVersion = hash.isNotEmpty() && !BuildConfig.VERSION_NAME.lowercase()
                         .contains(hash.lowercase().trim())
 
