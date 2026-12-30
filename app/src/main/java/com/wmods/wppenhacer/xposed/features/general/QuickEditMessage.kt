@@ -8,6 +8,7 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PorterDuff
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.view.Gravity
@@ -61,7 +62,7 @@ class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
     private var lastLaunchElapsedMs: Long = 0L
 
     private var cachedDarkMode: Boolean? = null
-    private var cachedBgState: GradientDrawable.ConstantState? = null
+    private var cachedBgState: Drawable.ConstantState? = null
     private var cachedIconTint: Int = Color.WHITE
 
     override fun doHook() {
