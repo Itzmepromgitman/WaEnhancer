@@ -16,11 +16,24 @@ This skill is the **living source of truth** for developing features in `Itzmepr
 ./scripts/wa-context.sh features
 ```
 
-If a WhatsApp APK is available locally, always inspect it first using the preinstalled SDK tools (`aapt2`, `apkanalyzer`, `dexdump`):
+If a WhatsApp APK is available locally, always inspect it first using the preinstalled SDK tools (`aapt2`, `apksigner`, `apkanalyzer`, `dexdump`):
 
 ```bash
+./scripts/wa-context.sh versions
+./scripts/wa-context.sh verify-apk /path/to/whatsapp.apk
 ./scripts/wa-context.sh apk /path/to/whatsapp.apk "locked|chat_lock|contact_photo"
 ```
+
+### Trusted WhatsApp APK Sources (For Context Inspection)
+
+Never commit downloaded `.apk` files into the repository (keep them in scratch or `/tmp`). Always match the version range from `app/src/main/res/values/arrays.xml` (`supported_versions_wpp` / `supported_versions_business`) and prefer official/verified sources:
+
+1. **Official WhatsApp website (primary):** `https://www.whatsapp.com/android` — direct official signed APK (`com.whatsapp`).
+2. **APKMirror (archived & specific versions):** `https://www.apkmirror.com/apk/whatsapp-inc/whatsapp/` and `https://www.apkmirror.com/apk/whatsapp-inc/whatsapp-business/` — verifies Meta/WhatsApp LLC signatures before publishing.
+3. **Uptodown (fallback for archived builds):** `https://whatsapp-messenger.en.uptodown.com/android/versions`
+4. **APKPure (fallback only):** `https://apkpure.com/whatsapp-android/com.whatsapp/versions` — always double-check signature with `verify-apk`.
+
+> **Important:** Automated downloads from sites protected by CAPTCHAs or anti-bot checks must **not** be bypassed. If a direct download is gated in a remote environment, download from the official source or ask the user to upload the APK into the workspace. Always run `./scripts/wa-context.sh verify-apk <file>` to confirm `com.whatsapp` / `com.whatsapp.w4b` and inspect the signer SHA-256 fingerprint before trusting an APK.
 
 ## 2. WaEnhancer Architecture Map
 

@@ -11,6 +11,7 @@ fi
 
 AAPT2="${BUILD_TOOLS_DIR:+$BUILD_TOOLS_DIR/aapt2}"
 DEXDUMP="${BUILD_TOOLS_DIR:+$BUILD_TOOLS_DIR/dexdump}"
+APKSIGNER="${BUILD_TOOLS_DIR:+$BUILD_TOOLS_DIR/apksigner}"
 APKANALYZER="$SDK_ROOT/cmdline-tools/latest/bin/apkanalyzer"
 
 usage() {
@@ -20,6 +21,8 @@ Usage: ./scripts/wa-context.sh <command> [args]
 Commands:
   hooks [query]               Search WaEnhancer Unobfuscator, listeners, MenuHome, ViewHookDispatcher
   features                    List registered Feature classes and preference keys
+  versions                    Show supported WhatsApp versions and trusted APK download sources
+  verify-apk <whatsapp.apk>   Verify APK package, version, and signing certificate via apksigner
   apk <whatsapp.apk> [query]  Inspect a WhatsApp APK for real resource IDs, strings, and activities
   verify                      Validate XML files and verify all custom fork features & updater hooks
 EOF
@@ -53,6 +56,43 @@ case "$cmd" in
     echo ""
     echo "=== Custom Preference Keys (fragment_privacy.xml) ==="
     rg -n 'app:key=' "$REPO_ROOT/app/src/main/res/xml/fragment_privacy.xml"
+    ;;
+
+  versions)
+    echo "=== Supported WhatsApp Versions (arrays.xml) ==="
+    rg -n -A 8 "supported_versions_wpp|supported_versions_business" "$REPO_ROOT/app/src/main/res/values/arrays.xml" || true
+    echo ""
+    echo "=== Trusted WhatsApp APK Sources ==="
+    cat <<'EOF'
+1. Official WhatsApp: https://www.whatsapp.com/android
+2. APKMirror (WhatsApp): https://www.apkmirror.com/apk/whatsapp-inc/whatsapp/
+3. APKMirror (Business): https://www.apkmirror.com/apk/whatsapp-inc/whatsapp-business/
+4. Uptodown (archived): https://whatsapp-messenger.en.uptodown.com/android/versions
+5. APKPure (fallback): https://apkpure.com/whatsapp-android/com.whatsapp/versions
+
+Note: Do not bypass CAPTCHAs or anti-bot checks. Always run verify-apk after downloading.
+EOF
+    ;;
+
+  verify-apk)
+    apk_path="${1:-}"
+    if [ -z "$apk_path" ] || [ ! -f "$apk_path" ]; then
+      echo "Error: provide a valid path to a WhatsApp APK." >&2
+      usage
+      exit 1
+    fi
+    echo "=== Package & Version ==="
+    if [ -x "${AAPT2:-}" ]; then
+      "$AAPT2" dump badging "$apk_path" | grep -E "package:|sdkVersion:|targetSdkVersion:" | head -n 5 || true
+    fi
+    echo ""
+    echo "=== Signature Verification (apksigner) ==="
+    if [ -x "${APKSIGNER:-}" ]; then
+      "$APKSIGNER" verify --print-certs "$apk_path" | head -n 20
+    else
+      echo "apksigner not found under $SDK_ROOT/build-tools" >&2
+      exit 1
+    fi
     ;;
 
   apk)
