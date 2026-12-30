@@ -1,8 +1,14 @@
 package com.wmods.wppenhacer.xposed.features.privacy
 
 import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
+import android.os.Build
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -84,6 +90,15 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
 
     @Volatile
     private var lastGestureConsumedSwipe: Boolean = false
+
+    @Volatile
+    private var lastProcessedEventTime: Long = -1L
+
+    @Volatile
+    private var lastProcessedAction: Int = -1
+
+    @Volatile
+    private var authResultHooked: Boolean = false
 
     override fun doHook() {
         enabled = xprefs.getBoolean(PREF_KEY, false)
@@ -265,9 +280,9 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     }
 
     /**
-     * Hooks framework Activity.dispatchTouchEvent directly (same pattern as
-     * FeatureLoader.hookErrorDialog) so obfuscation/subclasses can never break it.
-     * Uses screen-space rawX/rawY coordinates unaffected by ViewPager translation.
+     * Hooks both framework Activity.dispatchTouchEvent and HomeActivity's own override
+     * (if declared) so nothing can bypass swipe detection. Detects left swipes during
+     * ACTION_MOVE as well as ACTION_UP/ACTION_CANCEL using screen-space rawX/rawY.
      */
     private fun hookDoubleLeftSwipe() {
         runCatching {
@@ -280,42 +295,64 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
                     val activity = instance as? Activity ?: return@before
                     if (!isHomeActivity(activity)) return@before
                     val event = args.getOrNull(0) as? MotionEvent ?: return@before
-
-                    val now = SystemClock.elapsedRealtime()
-                    val density = activity.resources.displayMetrics.density
-                    val minDistancePx = SWIPE_MIN_DISTANCE_DP * density
-
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downRawX = event.rawX
-                            downRawY = event.rawY
-                            downTimestamp = now
-                            lastGestureConsumedSwipe = false
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            if (lastGestureConsumedSwipe) return@before
-                            val duration = now - downTimestamp
-                            if (duration > MAX_SINGLE_SWIPE_MS) return@before
-
-                            val diffX = event.rawX - downRawX
-                            val diffY = event.rawY - downRawY
-                            val isLeftSwipe = shouldCountAsLeftSwipe(diffX, diffY, minDistancePx)
-                            if (!isLeftSwipe) return@before
-
-                            lastGestureConsumedSwipe = true
-                            val prev = lastLeftSwipeMs
-                            if (prev > 0L && now - prev <= DOUBLE_SWIPE_WINDOW_MS) {
-                                lastLeftSwipeMs = 0L
-                                log("Double left swipe detected -> opening Locked Chats")
-                                openLockedChats(activity)
-                            } else {
-                                lastLeftSwipeMs = now
-                            }
-                        }
-                    }
+                    handleHomeTouchEvent(activity, event)
                 }
             }
         }.onFailure { log(it) }
+
+        runCatching {
+            val homeDeclared = WppCore.homeActivityClass.declaredMethods.firstOrNull {
+                it.name == "dispatchTouchEvent" &&
+                    it.parameterCount == 1 &&
+                    it.parameterTypes[0] == MotionEvent::class.java
+            }
+            homeDeclared?.hook {
+                before {
+                    if (!enabled) return@before
+                    val activity = instance as? Activity ?: return@before
+                    val event = args.getOrNull(0) as? MotionEvent ?: return@before
+                    handleHomeTouchEvent(activity, event)
+                }
+            }
+        }.onFailure { log(it) }
+    }
+
+    private fun handleHomeTouchEvent(activity: Activity, event: MotionEvent) {
+        val action = event.actionMasked
+        val eventTime = event.eventTime
+        if (eventTime == lastProcessedEventTime && action == lastProcessedAction) return
+        lastProcessedEventTime = eventTime
+        lastProcessedAction = action
+
+        val now = SystemClock.elapsedRealtime()
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                downTimestamp = now
+                lastGestureConsumedSwipe = false
+            }
+            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (lastGestureConsumedSwipe) return
+                val duration = now - downTimestamp
+                if (duration > MAX_SINGLE_SWIPE_MS) return
+
+                val diffX = event.rawX - downRawX
+                val diffY = event.rawY - downRawY
+                val minDistancePx = SWIPE_MIN_DISTANCE_DP * activity.resources.displayMetrics.density
+                if (!shouldCountAsLeftSwipe(diffX, diffY, minDistancePx)) return
+
+                lastGestureConsumedSwipe = true
+                val prev = lastLeftSwipeMs
+                if (prev > 0L && now - prev <= DOUBLE_SWIPE_WINDOW_MS) {
+                    lastLeftSwipeMs = 0L
+                    log("Double left swipe detected -> authenticating for Locked Chats")
+                    openLockedChats(activity)
+                } else {
+                    lastLeftSwipeMs = now
+                }
+            }
+        }
     }
 
     private fun isHomeActivity(activity: Activity): Boolean {
@@ -324,6 +361,97 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     }
 
     private fun openLockedChats(activity: Activity) {
+        val km = activity.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km == null || !km.isDeviceSecure) {
+            launchLockedChatsActivity(activity)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                val prompt = BiometricPrompt.Builder(activity)
+                    .setTitle(activity.getString(R.string.locked_chats_menu_title))
+                    .setSubtitle("Unlock to view locked chats")
+                    .setAllowedAuthenticators(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    )
+                    .build()
+
+                prompt.authenticate(
+                    CancellationSignal(),
+                    activity.mainExecutor,
+                    object : BiometricPrompt.AuthenticationCallback() {
+                        override fun onAuthenticationSucceeded(
+                            result: BiometricPrompt.AuthenticationResult
+                        ) {
+                            launchLockedChatsActivity(activity)
+                        }
+
+                        override fun onAuthenticationError(
+                            errorCode: Int,
+                            errString: CharSequence
+                        ) {
+                            log("LockedChats auth error ($errorCode): $errString")
+                        }
+                    }
+                )
+                return
+            } catch (t: Throwable) {
+                log(t)
+            }
+        }
+
+        // API 28-29 (or BiometricPrompt fallback)
+        try {
+            @Suppress("DEPRECATION")
+            val authIntent = km.createConfirmDeviceCredentialIntent(
+                activity.getString(R.string.locked_chats_menu_title),
+                "Unlock to view locked chats"
+            )
+            if (authIntent != null) {
+                hookAuthResultOnce(activity)
+                activity.startActivityForResult(authIntent, REQUEST_CODE_LOCKED_AUTH)
+                return
+            }
+        } catch (t: Throwable) {
+            log(t)
+        }
+        Utils.showToast("Authentication required to open locked chats")
+    }
+
+    private fun hookAuthResultOnce(activity: Activity) {
+        if (!authResultHooked) {
+            synchronized(this) {
+                if (!authResultHooked) {
+                    authResultHooked = true
+                    runCatching {
+                        Activity::class.java.resolve().firstMethod {
+                            name = "onActivityResult"
+                            parameters(
+                                Int::class.javaPrimitiveType!!,
+                                Int::class.javaPrimitiveType!!,
+                                Intent::class.java
+                            )
+                        }.hook {
+                            before {
+                                val reqCode = args.getOrNull(0) as? Int ?: return@before
+                                if (reqCode != REQUEST_CODE_LOCKED_AUTH) return@before
+                                val resCode = args.getOrNull(1) as? Int ?: return@before
+                                val act = instance as? Activity ?: return@before
+                                if (resCode == Activity.RESULT_OK) {
+                                    launchLockedChatsActivity(act)
+                                }
+                                result = null
+                            }
+                        }
+                    }.onFailure { log(it) }
+                }
+            }
+        }
+    }
+
+    private fun launchLockedChatsActivity(activity: Activity) {
         try {
             val targetClass = lockedActivityClass ?: resolveLockedConversationsActivity()
             lockedActivityClass = targetClass
@@ -566,6 +694,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         const val PREF_KEY = "hide_locked_chats"
         private const val LOCKED_CHATS_STUB_NAME = "conversations_swipe_to_reveal_locked_chats_stub"
         private const val HOME_ACTIVITY_SIMPLE_NAME = "HomeActivity"
+        private const val REQUEST_CODE_LOCKED_AUTH = 47292
         private const val VISIBILITY_MASK = 0x0000000C
         private const val SWIPE_MIN_DISTANCE_DP = 45f
         private const val SWIPE_AXIS_RATIO = 1.1f
