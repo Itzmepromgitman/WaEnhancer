@@ -134,6 +134,8 @@ print(f'Validated {len(files)} XML files cleanly.')
 "
     echo "=== Verifying Custom Features & Fork Updater ==="
     test -f "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/features/privacy/HideLockedChats.kt"
+    grep -q "conversations_swipe_to_reveal_locked_chats_stub" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/features/privacy/HideLockedChats.kt"
+    grep -q "loadLockedChatsContainerClass" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/devkit/Unobfuscator.kt"
     grep -q "Activity::class.java" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/features/privacy/HideLockedChats.kt"
     grep -q "HideLockedChats::class.java" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/FeatureRegistry.kt"
     grep -q "LOCKED_CHATS(" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/utils/HomeButton.kt"

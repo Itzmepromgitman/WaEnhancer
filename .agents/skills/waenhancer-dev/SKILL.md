@@ -60,9 +60,30 @@ Never commit downloaded `.apk` files into the repository (keep them in scratch o
 
 | Feature | Key | Main File | Key Hooks Used |
 | --- | --- | --- | --- |
-| Hide Locked Chats | `hide_locked_chats` | `xposed/features/privacy/HideLockedChats.kt` | `MenuHome` (`HomeButton.LOCKED_CHATS`), `Activity::class.java.dispatchTouchEvent` (double left swipe with `rawX`/`rawY`), `ListView.addHeaderView`, `ViewHookDispatcher`, dynamic label/resource-name row hiding |
+| Hide Locked Chats | `hide_locked_chats` | `xposed/features/privacy/HideLockedChats.kt` | `ViewStub.inflate()` on `conversations_swipe_to_reveal_locked_chats_stub` (`0x7f0b1206`), `Unobfuscator.loadLockedChatsContainerClass` (`setOnLockedChatsInflateListener`), `MenuHome` (`HomeButton.LOCKED_CHATS`), `Activity::class.java.dispatchTouchEvent` (double left swipe with `rawX`/`rawY` + `ACTION_CANCEL`), `ListView.addHeaderView`, BFS + `OnGlobalLayoutListener` safety net |
 | Custom Profile Photo | `custom_profile_photo` | `xposed/features/media/CustomProfilePhoto.kt` | `ContactItemListener.contactListeners` + circular `LruCache`, `Unobfuscator.loadGetProfilePhotoMethod` (`ConcurrentHashMap` index + bypass flag for real photo), `ContactInfoActivity` / `GroupChatInfoActivity` card + 3-dot menu fallback |
 | Fork Auto-Updater | — | `UpdateChecker.kt`, `HomeFragment.kt`, `AboutActivity.kt` | Points to `Itzmepromgitman/WaEnhancer/releases/latest`, parses hash via `substringAfterLast("-")`, opens direct `.apk` download URL |
+
+## 3.1 Verified Official WhatsApp APK Findings (`2.27.1.71`, `versionCode=270107149`)
+
+Direct official download URL (verified HTTP 200, `CN=WhatsApp LLC`, SHA-256 `fb920d381bee1b2093f27dc8f13d994da629dc91887d0529b35c9a2dc4f4a6c2`):
+```bash
+curl -fSL -o /tmp/WhatsApp.apk "https://www.whatsapp.com/android/current/WhatsApp.apk"
+```
+
+Verified IDs & classes inside WhatsApp `2.27.1.71`:
+- **`0x7f0b1206` → `id/conversations_swipe_to_reveal_locked_chats_stub`** (`ViewStub` inflated by `X.1mU`, which extends `FrameLayout` and exposes public final `setOnLockedChatsInflateListener(Runnable)`). **Do NOT hide `X.1mU` itself** because it holds other header views too — hide only the inflated stub view!
+- **Row controller `X.2EA`** (constructed inside `X.1mU` right after `stub.inflate()`): holds `View` (`A02`), `LottieAnimationView` (`A03`, animated lock-bubble icon), and `WDSTextView` (`A04`, `"Locked chats"`).
+- **Manifest activities:**
+  - `com.whatsapp.conversation.conversationslist.LockedConversationsActivity`
+  - `com.whatsapp.conversation.conversationslist.ArchivedConversationsActivity`
+  - `com.whatsapp.chatlock.ui.HideLockedChatsActivity`
+  - `com.whatsapp.chatlock.ui.ChatLockSettingsActivity`
+  - `com.whatsapp.chatlock.ui.ChatLockRequestAuthInterstitialActivity`
+- **Profile & avatar IDs:**
+  - `0x7f0b1001` → `id/contact_info_security_card_layout` (note: `group_info_security_card_layout` does **not** exist in 2.27.1.71, so group fallback + 3-dot menu editor are required)
+  - `0x7f0b1023` → `id/contact_photo`
+  - `0x7f0b110a` → `id/conversation_contact_photo`
 
 ## 4. Critical Rules & Lessons Learned
 

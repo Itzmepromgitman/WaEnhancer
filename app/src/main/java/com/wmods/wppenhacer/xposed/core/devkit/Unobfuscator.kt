@@ -3363,6 +3363,26 @@ object Unobfuscator {
         }
     }
 
+    /**
+     * Resolves the FrameLayout header container class that inflates
+     * `conversations_swipe_to_reveal_locked_chats_stub` (verified in WhatsApp 2.27.1.71).
+     */
+    @JvmStatic
+    fun loadLockedChatsContainerClass(classLoader: ClassLoader): Class<*>? {
+        return runCatching {
+            UnobfuscatorCache.getInstance().getClass(classLoader) {
+                bridge.findMethod {
+                    matcher {
+                        name = "setOnLockedChatsInflateListener"
+                        paramCount = 1
+                        paramTypes(Runnable::class.java.name)
+                    }
+                }.firstOrNull()?.getClassInstance(classLoader)
+                    ?: throw ClassNotFoundException("LockedChats container class not found")
+            }
+        }.getOrNull()
+    }
+
     @Throws(Exception::class)
     @JvmStatic
     fun loadCallsHistoryBuildMethod(classLoader: ClassLoader): Method {

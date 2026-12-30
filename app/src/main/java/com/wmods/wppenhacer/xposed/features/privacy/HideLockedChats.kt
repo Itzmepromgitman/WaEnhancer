@@ -11,6 +11,7 @@ import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewStub
 import android.view.ViewTreeObserver
 import android.widget.ListView
 import android.widget.TextView
@@ -37,6 +38,11 @@ import kotlin.math.abs
  * Hides the "Locked chats" entry banner/row from the WhatsApp home screen
  * and opens Locked Chats on a double left swipe from the home page or via
  * the home 3-dot overflow menu.
+ *
+ * Verified against official WhatsApp 2.27.1.71:
+ * - Entry stub ID: `conversations_swipe_to_reveal_locked_chats_stub` (`0x7f0b1206`)
+ * - Container class: FrameLayout exposing `setOnLockedChatsInflateListener(Runnable)`
+ * - Target activity: `com.whatsapp.conversation.conversationslist.LockedConversationsActivity`
  */
 class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) :
     Feature(classLoader, preferences) {
@@ -48,6 +54,9 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
 
     @Volatile
     private var enabled: Boolean = false
+
+    @Volatile
+    private var lockedStubId: Int = 0
 
     @Volatile
     private var lockedActivityClass: Class<*>? = null
@@ -78,16 +87,71 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
 
     override fun doHook() {
         enabled = xprefs.getBoolean(PREF_KEY, false)
+        lockedStubId = Utils.getID(LOCKED_CHATS_STUB_NAME, "id")
         lockedActivityClass = resolveLockedConversationsActivity()
         lockedLabelLower = resolveLockedLabel()
 
         // Always register so late-synced preferences take effect immediately
         MenuHome.addMenuItem(HomeButton.LOCKED_CHATS, ::insertLockedChatsMenuItem)
+        hookViewStubInflate()
+        hookLockedChatsContainer()
         hookHomeLifecycle()
         hookListViewHeaders()
         hookHideLockedBanner()
         hookDoubleLeftSwipe()
-        log("HideLockedChats initialized (enabled=$enabled, label=$lockedLabelLower)")
+        log("HideLockedChats initialized (enabled=$enabled, stubId=0x${lockedStubId.toString(16)}, label=$lockedLabelLower)")
+    }
+
+    /**
+     * Exact hook verified from official WhatsApp 2.27.1.71 DEX:
+     * `X.1mU` inflates `conversations_swipe_to_reveal_locked_chats_stub` (`0x7f0b1206`)
+     * to create the `[lock icon] Locked chats` row. Intercepting inflate() captures
+     * the exact row View immediately without touching Archived chats or other headers.
+     */
+    private fun hookViewStubInflate() {
+        runCatching {
+            ViewStub::class.java.resolve().firstMethod {
+                name = "inflate"
+                emptyParameters()
+            }.hook {
+                after {
+                    if (!enabled) return@after
+                    val stub = instance as? ViewStub ?: return@after
+                    val expectedId = if (lockedStubId > 0) lockedStubId else {
+                        Utils.getID(LOCKED_CHATS_STUB_NAME, "id").also { lockedStubId = it }
+                    }
+                    if (expectedId <= 0 || stub.id != expectedId) return@after
+                    val inflated = result as? View ?: return@after
+                    markAndCollapse(inflated)
+                    log("Intercepted & hid conversations_swipe_to_reveal_locked_chats_stub -> ${inflated.javaClass.name}")
+                }
+            }
+        }.onFailure { log(it) }
+    }
+
+    private fun hookLockedChatsContainer() {
+        val containerClass = Unobfuscator.loadLockedChatsContainerClass(classLoader) ?: return
+        runCatching {
+            containerClass.resolve().firstMethod {
+                name = "setOnLockedChatsInflateListener"
+                parameters(Runnable::class.java)
+            }.hook {
+                after {
+                    if (!enabled) return@after
+                    val container = instance as? View ?: return@after
+                    val expectedId = if (lockedStubId > 0) lockedStubId else {
+                        Utils.getID(LOCKED_CHATS_STUB_NAME, "id").also { lockedStubId = it }
+                    }
+                    if (expectedId > 0) {
+                        val stub = container.findViewById<View>(expectedId)
+                        if (stub != null && stub !is ViewStub) {
+                            markAndCollapse(stub)
+                            log("Hid already-inflated locked chats stub view in ${containerClass.name}")
+                        }
+                    }
+                }
+            }
+        }.onFailure { log(it) }
     }
 
     override fun getPluginName(): String = "Hide Locked Chats"
@@ -499,6 +563,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
 
     companion object {
         const val PREF_KEY = "hide_locked_chats"
+        private const val LOCKED_CHATS_STUB_NAME = "conversations_swipe_to_reveal_locked_chats_stub"
         private const val HOME_ACTIVITY_SIMPLE_NAME = "HomeActivity"
         private const val VISIBILITY_MASK = 0x0000000C
         private const val SWIPE_MIN_DISTANCE_DP = 45f
