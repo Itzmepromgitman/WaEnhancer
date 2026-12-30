@@ -275,7 +275,11 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         }
     }
 
+    @Volatile
+    private var hasHiddenViews: Boolean = false
+
     private fun isMarkedHidden(view: View): Boolean {
+        if (!hasHiddenViews) return false
         return synchronized(hiddenViews) { hiddenViews.contains(view) }
     }
 
@@ -636,6 +640,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     private fun markAndCollapse(view: View) {
         synchronized(hiddenViews) {
             hiddenViews.add(view)
+            hasHiddenViews = true
         }
         capturedLockedRowRef = WeakReference(view)
         collapseView(view)

@@ -114,7 +114,7 @@ object FeatureLoader : YukiBaseHooker() {
 
         initComponents(loader, pref)
         loadFeatures(loader, pref, versionName)
-        ModuleReceivers.sendEnabledBroadcast(application)
+        Utils.executor.execute { ModuleReceivers.sendEnabledBroadcast(application) }
 
         YukiLog.log("Loaded Hooks in ${System.currentTimeMillis() - startTime}ms")
     }
@@ -188,7 +188,7 @@ object FeatureLoader : YukiBaseHooker() {
         WaContactWpp.initialize(this, loader)
         WppCore.initialize(this, loader, pref)
         DesignUtils.setPrefs(pref)
-        Utils.init()
+        Utils.executor.execute { Utils.init() }
 
         WppCore.addListenerActivity { activity, type ->
             if (type != WppCore.ActivityChangeState.ChangeType.RESUMED) return@addListenerActivity
@@ -237,7 +237,7 @@ object FeatureLoader : YukiBaseHooker() {
 
     @Throws(Exception::class)
     private fun loadFeatures(loader: ClassLoader, pref: SharedPreferences, versionWpp: String) {
-        val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
         val threadIdx = java.util.concurrent.atomic.AtomicInteger(0)
         val executor = Executors.newFixedThreadPool(workerCount) { runnable ->
             Thread(runnable, "WAE-Hook-${threadIdx.incrementAndGet()}").apply {

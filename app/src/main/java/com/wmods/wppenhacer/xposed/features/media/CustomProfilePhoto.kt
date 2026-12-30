@@ -12,6 +12,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
@@ -64,7 +65,15 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
     private val pendingJidByActivity = WeakHashMap<Activity, String>()
     private val boundKeyByCard = WeakHashMap<LinearLayout, String>()
     private val customPhotoIndex = ConcurrentHashMap<String, File>()
-    private val avatarBitmapCache = LruCache<String, Bitmap>(32)
+    private val customPhotoVersion = ConcurrentHashMap<String, Long>()
+    private val inFlightDecodes = ConcurrentHashMap.newKeySet<String>()
+
+    // 12 MB byte-sized cache (~50-80 circular 256px avatars). Entries are only
+    // evicted/replaced when that specific contact's photo is edited/removed or
+    // when the cache hits its standard byte limit.
+    private val avatarBitmapCache = object : LruCache<String, Bitmap>(AVATAR_CACHE_MAX_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
 
     @Volatile
     private var contactPhotoId: Int = 0
@@ -110,26 +119,45 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                     return
                 }
 
-                val cacheKey = "$safeKey:${customFile.lastModified()}"
-                val cached = avatarBitmapCache.get(cacheKey)
+                // Pure in-memory version lookup (no disk stat() syscall during scroll/resume).
+                val version = customPhotoVersion[safeKey] ?: 0L
+                val bindTag = "$safeKey@$version"
+                val cached = avatarBitmapCache.get(safeKey)
                 if (cached != null && !cached.isRecycled) {
+                    // Avoid redundant setImageBitmap / flicker when returning from Locked Chats.
+                    if (imageView.tag == bindTag &&
+                        (imageView.drawable as? BitmapDrawable)?.bitmap === cached
+                    ) {
+                        return
+                    }
+                    imageView.tag = bindTag
                     imageView.setImageBitmap(cached)
                     return
                 }
 
-                // Decode & cache off the UI thread, then apply immediately if still bound to this view
+                // Decode & cache off the UI thread once, then apply if still bound to this view.
                 val weakIv = WeakReference(imageView)
-                imageView.tag = cacheKey
+                imageView.tag = bindTag
+                if (!inFlightDecodes.add(bindTag)) return
                 Utils.executor.execute {
-                    val sampled = decodeSampledFromFile(customFile, THUMB_PX) ?: return@execute
-                    val circular = makeCircularBitmap(sampled)
-                    if (circular !== sampled) sampled.recycle()
-                    avatarBitmapCache.put(cacheKey, circular)
-                    mainHandler.post {
-                        val iv = weakIv.get() ?: return@post
-                        if (iv.tag == cacheKey && !circular.isRecycled) {
-                            iv.setImageBitmap(circular)
+                    try {
+                        val sampled = decodeSampledFromFile(customFile, THUMB_PX) ?: return@execute
+                        val circular = makeCircularBitmap(sampled)
+                        if (circular !== sampled) sampled.recycle()
+                        // Only store if this photo version wasn't replaced/removed while decoding.
+                        if ((customPhotoVersion[safeKey] ?: -1L) == version) {
+                            avatarBitmapCache.put(safeKey, circular)
+                            mainHandler.post {
+                                val iv = weakIv.get() ?: return@post
+                                if (iv.tag == bindTag && !circular.isRecycled) {
+                                    iv.setImageBitmap(circular)
+                                }
+                            }
+                        } else {
+                            circular.recycle()
                         }
+                    } finally {
+                        inFlightDecodes.remove(bindTag)
                     }
                 }
             }
@@ -151,6 +179,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
             if (file.isFile && file.name.endsWith(".jpg") && file.length() > 0L) {
                 val key = file.name.removeSuffix(".jpg")
                 customPhotoIndex[key] = file
+                customPhotoVersion[key] = file.lastModified()
             }
         }
     }
@@ -229,7 +258,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                 val existing = decor.findViewWithTag<LinearLayout>(CARD_TAG)
                 if (existing != null) {
                     val safeKey = sanitizeKey(jidKey)
-                    val stamp = customPhotoIndex[safeKey]?.lastModified() ?: 0L
+                    val stamp = customPhotoVersion[safeKey] ?: 0L
                     val boundKey = "$safeKey:$stamp"
                     if (synchronized(boundKeyByCard) { boundKeyByCard[existing] } != boundKey) {
                         bindCard(current, existing, rawJidObj, jidKey)
@@ -373,9 +402,15 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                 FileOutputStream(targetFile).use { out ->
                     cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
                 }
+                val thumb = Bitmap.createScaledBitmap(cropped, THUMB_PX, THUMB_PX, true)
+                val circularThumb = makeCircularBitmap(thumb)
+                if (circularThumb !== thumb) thumb.recycle()
                 if (cropped !== decoded) decoded.recycle()
                 cropped.recycle()
+
                 customPhotoIndex[safeKey] = targetFile
+                customPhotoVersion[safeKey] = targetFile.lastModified()
+                avatarBitmapCache.put(safeKey, circularThumb)
 
                 mainHandler.post {
                     Utils.showToast("Custom photo set! Reopen chat to refresh everywhere.")
@@ -553,6 +588,8 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                 }
                 setOnClickListener {
                     customPhotoIndex.remove(safeKey)?.let { runCatching { it.delete() } }
+                    customPhotoVersion.remove(safeKey)
+                    avatarBitmapCache.remove(safeKey)
                     Utils.showToast("Custom profile photo removed")
                     bindCard(activity, card, rawJidObj, jidKey)
                 }
@@ -812,6 +849,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         private const val REQUEST_CODE_PICK_PFP = 47291
         private const val MAX_PHOTO_PX = 1024
         private const val THUMB_PX = 256
+        private const val AVATAR_CACHE_MAX_BYTES = 12 * 1024 * 1024
         private val SAFE_NAME_REGEX = Regex("[^a-zA-Z0-9_@.-]")
         private val CARD_HOST_IDS = arrayOf(
             "contact_info_security_card_layout",
