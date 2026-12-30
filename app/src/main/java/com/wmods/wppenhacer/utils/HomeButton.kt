@@ -26,6 +26,8 @@ enum class HomeButton(
         isEnabled = { it.getString("custom_privacy_type", "0") != "0" }),
     GOOGLE_TRANSLATE("google_translate", R.string.google_translate_name, R.drawable.ic_translate, false,
         isEnabled = { it.getBoolean("google_translate", false) }),
+    LOCKED_CHATS("locked_chats", R.string.locked_chats_menu_title, R.drawable.ic_privacy, false,
+        isEnabled = { it.getBoolean("hide_locked_chats", false) }),
     OPEN_WAE("open_wae", R.string.app_name, R.drawable.ic_round_settings_24, false,
         isEnabled = { it.getBoolean("open_wae", true) });
 

@@ -604,6 +604,21 @@ object FeatureCatalog {
         add(
             catalog,
             context,
+            "hide_locked_chats",
+            R.string.hide_locked_chats,
+            R.string.hide_locked_chats_sum,
+            category,
+            fragment,
+            null,
+            "locked",
+            "chats",
+            "hide",
+            "hidden",
+            "menu"
+        )
+        add(
+            catalog,
+            context,
             "custom_privacy_type",
             R.string.custom_privacy_per_contact,
             R.string.custom_privacy_per_contact_sum,

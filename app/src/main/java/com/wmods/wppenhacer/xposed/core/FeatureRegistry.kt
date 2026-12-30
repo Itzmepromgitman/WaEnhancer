@@ -69,6 +69,7 @@ import com.wmods.wppenhacer.xposed.features.privacy.DndMode
 import com.wmods.wppenhacer.xposed.features.privacy.FreezeLastSeen
 import com.wmods.wppenhacer.xposed.features.privacy.HideChat
 import com.wmods.wppenhacer.xposed.features.privacy.HideSeen
+import com.wmods.wppenhacer.xposed.features.privacy.HideLockedChats
 import com.wmods.wppenhacer.xposed.features.privacy.LockedChatsEnhancer
 import com.wmods.wppenhacer.xposed.features.privacy.TagMessage
 import com.wmods.wppenhacer.xposed.features.privacy.TypingPrivacy
@@ -142,6 +143,7 @@ internal object FeatureRegistry {
         GoogleTranslate::class.java,
         ContactVerify::class.java,
         LockedChatsEnhancer::class.java,
+        HideLockedChats::class.java,
         CallRecording::class.java,
         BackupRestore::class.java,
         JumpFirstMessage::class.java,
