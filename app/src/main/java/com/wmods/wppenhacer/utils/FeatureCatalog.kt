@@ -460,6 +460,21 @@ object FeatureCatalog {
         add(
             catalog,
             context,
+            "quick_edit_button",
+            R.string.quick_edit_button_title,
+            R.string.quick_edit_button_sum,
+            SearchableFeature.Category.GENERAL_CONVERSATION,
+            general,
+            "conversation",
+            "quick",
+            "edit",
+            "pencil",
+            "fast",
+            "message"
+        )
+        add(
+            catalog,
+            context,
             "alertsticker",
             R.string.enable_confirmation_to_send_sticker,
             R.string.enable_confirmation_to_send_sticker_sum,

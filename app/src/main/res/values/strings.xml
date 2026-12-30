@@ -539,6 +539,8 @@
     <string name="copy_selection_message_sum">Add a button to select and copy a specific part of a message</string>
     <string name="copy_selection_action">✂ Copy Selection</string>
     <string name="copy_selection_dialog_title">Copy Text</string>
+    <string name="quick_edit_button_title">Quick Edit Pencil Button</string>
+    <string name="quick_edit_button_sum">Show a semi-transparent pencil icon on the left side of sent messages for instant editing</string>
     <string name="picker_loading_contacts">Loading contacts…</string>
     <string name="mode_all">All</string>
     <string name="picker_contacts">Contacts</string>

@@ -471,7 +471,7 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
                     val result = baseValue shl 16 or keyHexValue
                     val resourceString =
                         pool.getString(entry.value()!!.data()).lowercase(Locale.ROOT)
-                            .replace("\\s".toRegex(), "")
+                            .replace(WHITESPACE_REGEX, "")
                     if (reverseResourceMap.containsKey(resourceString)) continue
                     reverseResourceMap[resourceString] = result.toString()
                 } catch (_: Exception) {
@@ -510,7 +510,7 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
                             try {
                                 val resourceString = resources.getString(i)
                                 val key = resourceString.lowercase(Locale.ROOT)
-                                    .replace("\\s".toRegex(), "")
+                                    .replace(WHITESPACE_REGEX, "")
                                 if (reverseResourceMap.containsKey(key)) continue
                                 reverseResourceMap[key] = i.toString()
                             } catch (_: Resources.NotFoundException) {
@@ -540,11 +540,11 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
                 }
             }
         }
-        return reverseResourceMap[search.lowercase(Locale.ROOT).replace("\\s".toRegex(), "")]
+        return reverseResourceMap[search.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "")]
     }
 
     fun getOfuscateIDString(search: String): Int {
-        val s = search.lowercase(Locale.ROOT).replace("\\s".toRegex(), "")
+        val s = search.lowercase(Locale.ROOT).replace(WHITESPACE_REGEX, "")
         var id = cacheStore.getString(NAMESPACE_STRINGS, s, null)
         if (id == null) {
             id = getMapIdString(s)
@@ -574,6 +574,7 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
         private const val CACHE_SCHEMA_VERSION = 3
         private const val NULL_SENTINEL = "__NULL__"
         private const val REVERSE_MAP_FILE_NAME = "wae_reverse_strings.json"
+        private val WHITESPACE_REGEX = Regex("\\s")
 
         @Volatile
         private var mInstance: UnobfuscatorCache? = null

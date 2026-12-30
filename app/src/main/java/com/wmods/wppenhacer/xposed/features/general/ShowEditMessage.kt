@@ -79,15 +79,16 @@ class ShowEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
         }
 
         val strEmoji = "\uD83D\uDCDD"
+        val editLabelId = Utils.getID("edit_label", "id")
+        if (editLabelId == 0) return
 
         ConversationItemListener.addListener(
             object : OnConversationItemListener {
                 override fun onItemBind(fMessage: FMessageWpp, view: ViewGroup) {
-                    val textView =
-                        view.findViewById<View?>(Utils.getID("edit_label", "id")) as TextView?
+                    val textView = view.findViewById<TextView?>(editLabelId)
                     if (textView != null) {
                         textView.paint.isUnderlineText = true
-                        if (!textView.text.toString().contains(strEmoji)) {
+                        if (!textView.text.contains(strEmoji)) {
                             textView.append(strEmoji)
                         }
                         val messageId = fMessage.key.messageID

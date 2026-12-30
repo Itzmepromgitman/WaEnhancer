@@ -40,9 +40,9 @@ class App : ModuleApplication() {
             sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this)
             sharedPreferences.registerOnSharedPreferenceChangeListener(prefsChangeListener)
             RemotePreferencesSync(this).start()
-            val mode = sharedPreferences.getString("thememode", "0")!!.toInt()
+            val mode = sharedPreferences.getString("thememode", "0")?.toIntOrNull() ?: 0
             setThemeMode(mode)
-            changeLanguage(this)
+            changeLanguage(this, sharedPreferences)
         } catch (e: Exception) {
             Utils.showToast("[PREFS] Error accessing app data: ${e.message}")
         }
@@ -129,9 +129,12 @@ class App : ModuleApplication() {
 
 
         @JvmStatic
-        fun changeLanguage(context: Context) {
-            val force = PreferenceManager.getDefaultSharedPreferences(context)
-                .getBoolean("force_english", false)
+        @JvmOverloads
+        fun changeLanguage(
+            context: Context,
+            prefs: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
+        ) {
+            val force = prefs.getBoolean("force_english", false)
             defaultLocale = if (force) Locale.ENGLISH else Locale.getDefault()
             val res = context.resources
             val config = res.configuration

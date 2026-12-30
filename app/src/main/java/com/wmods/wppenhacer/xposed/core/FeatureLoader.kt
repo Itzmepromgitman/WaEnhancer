@@ -90,7 +90,7 @@ object FeatureLoader : YukiBaseHooker() {
         initializeModuleContext(application)
 
         val pref = createPreferences(application)
-        Feature.DEBUG = pref.getBoolean("enablelogs", true)
+        Feature.DEBUG = pref.getBoolean("enablelogs", false)
         Utils.xprefs = pref
 
         if (pref.getBoolean("bootloader_spoofer_custom", false)) {
@@ -237,23 +237,30 @@ object FeatureLoader : YukiBaseHooker() {
 
     @Throws(Exception::class)
     private fun loadFeatures(loader: ClassLoader, pref: SharedPreferences, versionWpp: String) {
-        YukiLog.log("Loading Plugins")
-        val executor = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "WAE-HookInstaller").apply { isDaemon = true }
+        val workerCount = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+        val threadIdx = java.util.concurrent.atomic.AtomicInteger(0)
+        val executor = Executors.newFixedThreadPool(workerCount) { runnable ->
+            Thread(runnable, "WAE-Hook-${threadIdx.incrementAndGet()}").apply {
+                isDaemon = true
+                priority = Thread.MAX_PRIORITY
+            }
         }
-        val timings = Collections.synchronizedList(ArrayList<String>())
+        val collectTimings = Feature.DEBUG
+        val timings = if (collectTimings) Collections.synchronizedList(ArrayList<String>()) else null
         PluginLoadingNotifier.setTotal(FeatureRegistry.features.size)
 
         for (clazz in FeatureRegistry.features) {
             CompletableFuture.runAsync({
-                val startTime = System.currentTimeMillis()
+                val startTime = if (collectTimings) System.currentTimeMillis() else 0L
                 var pluginName = clazz.simpleName
                 try {
                     val plugin = clazz
                         .getConstructor(ClassLoader::class.java, SharedPreferences::class.java)
                         .newInstance(loader, pref)
                     pluginName = plugin.getPluginName()
-                    loadHooker(plugin)
+                    synchronized(this@FeatureLoader) {
+                        loadHooker(plugin)
+                    }
                     plugin.doHook()
                 } catch (e: Throwable) {
                     YukiLog.log(e)
@@ -261,15 +268,17 @@ object FeatureLoader : YukiBaseHooker() {
                 } finally {
                     PluginLoadingNotifier.onPluginLoaded(pluginName)
                 }
-                val duration = System.currentTimeMillis() - startTime
-                timings.add("* Loaded Plugin ${clazz.simpleName} in ${duration}ms")
+                if (collectTimings) {
+                    val duration = System.currentTimeMillis() - startTime
+                    timings?.add("* Loaded Plugin ${clazz.simpleName} in ${duration}ms")
+                }
             }, executor)
         }
 
         executor.shutdown()
         executor.awaitTermination(PLUGIN_LOAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
 
-        if (Feature.DEBUG) {
+        if (collectTimings && timings != null) {
             YukiLog.log(synchronized(timings) { timings.joinToString("\n") })
         }
     }

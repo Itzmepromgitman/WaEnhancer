@@ -27,6 +27,7 @@ import com.wmods.wppenhacer.xposed.features.general.NewChat
 import com.wmods.wppenhacer.xposed.features.general.Others
 import com.wmods.wppenhacer.xposed.features.general.PinnedLimit
 import com.wmods.wppenhacer.xposed.features.general.PropsHook
+import com.wmods.wppenhacer.xposed.features.general.QuickEditMessage
 import com.wmods.wppenhacer.xposed.features.general.SeenTick
 import com.wmods.wppenhacer.xposed.features.general.ShareLimit
 import com.wmods.wppenhacer.xposed.features.general.ShowEditMessage
@@ -88,6 +89,7 @@ internal object FeatureRegistry {
         ConversationItemListener::class.java,
         MenuStatusProvider::class.java,
         ShowEditMessage::class.java,
+        QuickEditMessage::class.java,
         AntiRevoke::class.java,
         CustomToolbar::class.java,
         CustomView::class.java,

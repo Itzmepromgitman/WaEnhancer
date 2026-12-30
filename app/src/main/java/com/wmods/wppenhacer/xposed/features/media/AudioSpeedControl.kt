@@ -73,11 +73,16 @@ class AudioSpeedControl(classLoader: ClassLoader, preferences: SharedPreferences
 
         if (!speedControl) return
 
+        val audioPlayerViewId = Utils.getID("conversation_row_audio_player_view", "id")
+        val fastPlaybackOverlayId = Utils.getID("fast_playback_overlay", "id")
+        val mainLayoutId = Utils.getID("main_layout", "id")
+        if (audioPlayerViewId == 0 || fastPlaybackOverlayId == 0 || mainLayoutId == 0) return
+
         ConversationItemListener.addListener(
             object : ConversationItemListener.OnConversationItemListener {
                 override fun onItemBind(fMessage: FMessageWpp, view: ViewGroup) {
                     try {
-                        addSpeedSlider(view)
+                        addSpeedSlider(view, audioPlayerViewId, fastPlaybackOverlayId, mainLayoutId)
                     } catch (e: Throwable) {
                         logDebug(e)
                     }
@@ -87,10 +92,14 @@ class AudioSpeedControl(classLoader: ClassLoader, preferences: SharedPreferences
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun addSpeedSlider(viewGroup: ViewGroup) {
+    private fun addSpeedSlider(
+        viewGroup: ViewGroup,
+        audioPlayerViewId: Int,
+        fastPlaybackOverlayId: Int,
+        mainLayoutId: Int
+    ) {
         val existingSeekBar = viewGroup.findViewWithTag<View?>(TAG_AUDIO_SEEK)
-        val audioPlayerView =
-            viewGroup.findViewById<View?>(Utils.getID("conversation_row_audio_player_view", "id"))
+        val audioPlayerView = viewGroup.findViewById<View?>(audioPlayerViewId)
         if (audioPlayerView == null) {
             val seekContainer = existingSeekBar?.parent as? View
             (seekContainer?.parent as? ViewGroup)?.removeView(seekContainer)
@@ -98,9 +107,8 @@ class AudioSpeedControl(classLoader: ClassLoader, preferences: SharedPreferences
         }
         if (existingSeekBar != null) return
 
-        val fastPlaybackOverlay =
-            viewGroup.findViewById<TextView?>(Utils.getID("fast_playback_overlay", "id")) ?: return
-        val mainLayout = viewGroup.findViewById<ViewGroup>(Utils.getID("main_layout", "id")) ?: return
+        val fastPlaybackOverlay = viewGroup.findViewById<TextView?>(fastPlaybackOverlayId) ?: return
+        val mainLayout = viewGroup.findViewById<ViewGroup>(mainLayoutId) ?: return
         val context = mainLayout.context
 
         val seekContainer = LinearLayout(context).apply {

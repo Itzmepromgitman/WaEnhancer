@@ -21,12 +21,12 @@ class TagMessage(loader: ClassLoader, preferences: SharedPreferences) :
 
 
     override fun doHook() {
+        if (!xprefs.getBoolean("hidetag", false)) return
+
         val method = loadForwardTagMethod(classLoader)
         logDebug(getMethodDescriptor(method))
         val forwardClass = loadForwardClassMethod(classLoader)
         logDebug("ForwardClass: " + forwardClass.name)
-
-        if (!xprefs.getBoolean("hidetag", false)) return
 
         method.hook {
             before {
@@ -45,17 +45,24 @@ class TagMessage(loader: ClassLoader, preferences: SharedPreferences) :
     }
 
     private fun hookBroadcastView() {
+        val dateId = Utils.getID("date", "id")
+        val broadcastIconId = Utils.getID("broadcast_icon", "id")
+        if (dateId == 0 || broadcastIconId == 0) return
+        val iconState = DesignUtils.getDrawableByName("broadcast_status_icon")?.constantState
+
         ConversationItemListener.addListener(object : OnConversationItemListener {
             override fun onItemBind(fMessage: FMessageWpp, view: ViewGroup) {
-                val dateTextView = view.findViewById<TextView>(Utils.getID("date", "id")) ?: return
-                val dateWrapper = dateTextView.parent as ViewGroup
-                val id = Utils.getID("broadcast_icon", "id")
-                val res = dateWrapper.findViewById<View?>(id)
                 val isBroadcast = !fMessage.key.isFromMe && fMessage.isBroadcast
+                val dateTextView = view.findViewById<TextView>(dateId) ?: return
+                val dateWrapper = dateTextView.parent as? ViewGroup ?: return
+                val res = dateWrapper.findViewById<View?>(broadcastIconId)
                 if (isBroadcast && res == null) {
                     val broadcast = ImageView(dateWrapper.context)
-                    broadcast.id = id
-                    broadcast.setImageDrawable(DesignUtils.getDrawableByName("broadcast_status_icon"))
+                    broadcast.id = broadcastIconId
+                    broadcast.setImageDrawable(
+                        iconState?.newDrawable()
+                            ?: DesignUtils.getDrawableByName("broadcast_status_icon")
+                    )
                     dateWrapper.addView(broadcast, 0)
                 } else if (!isBroadcast && res != null) {
                     dateWrapper.removeView(res)

@@ -101,6 +101,12 @@
             app:title="@string/show_edited_message_history" />
 
         <rikka.material.preference.MaterialSwitchPreference
+            app:defaultValue="true"
+            app:key="quick_edit_button"
+            app:summary="@string/quick_edit_button_sum"
+            app:title="@string/quick_edit_button_title" />
+
+        <rikka.material.preference.MaterialSwitchPreference
             app:key="capture_device"
             app:summary="@string/capture_device_sum"
             app:title="@string/capture_device_title" />

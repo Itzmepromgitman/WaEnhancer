@@ -22,8 +22,15 @@ class VideoNoteDownloader(classLoader: ClassLoader, preferences: SharedPreferenc
         private const val TAG_VIDEO_DOWNLOAD_BUTTON = "video_note_download_button"
     }
 
+    private var actionButtonId: Int = 0
+    private var iconSizePx: Int = 0
+    private var iconPadStartPx: Int = 0
+
     override fun doHook() {
         if (!xprefs.getBoolean("downloadvideonote", false)) return
+        actionButtonId = Utils.getID("action_button", "id")
+        iconSizePx = Utils.dipToPixels(28)
+        iconPadStartPx = Utils.dipToPixels(5)
 
         ConversationItemListener.addListener(
             object : ConversationItemListener.OnConversationItemListener {
@@ -35,14 +42,18 @@ class VideoNoteDownloader(classLoader: ClassLoader, preferences: SharedPreferenc
     }
 
     private fun bindDownloadButton(fMessage: FMessageWpp, group: ViewGroup) {
-        var buttonImage = group.findViewWithTag<ImageView>(TAG_VIDEO_DOWNLOAD_BUTTON)
         if (fMessage.mediaType != MEDIA_TYPE_VIDEO_NOTE) {
-            buttonImage?.visibility = View.GONE
+            val existing = group.findViewWithTag<ImageView>(TAG_VIDEO_DOWNLOAD_BUTTON)
+            if (existing != null && existing.visibility != View.GONE) {
+                existing.visibility = View.GONE
+            }
             return
         }
+        var buttonImage = group.findViewWithTag<ImageView>(TAG_VIDEO_DOWNLOAD_BUTTON)
         buttonImage?.visibility = View.VISIBLE
         if (buttonImage == null) {
-            val buttonView = group.findViewById<View>(Utils.getID("action_button", "id")) ?: return
+            if (actionButtonId == 0) return
+            val buttonView = group.findViewById<View>(actionButtonId) ?: return
             val parent = buttonView.parent as? ViewGroup ?: return
             val linearLayout = LinearLayout(group.context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -53,10 +64,9 @@ class VideoNoteDownloader(classLoader: ClassLoader, preferences: SharedPreferenc
             parent.addView(linearLayout)
             buttonImage = ImageView(group.context).apply {
                 setImageResource(R.drawable.download)
-                layoutParams =
-                    LinearLayout.LayoutParams(Utils.dipToPixels(28), Utils.dipToPixels(28))
+                layoutParams = LinearLayout.LayoutParams(iconSizePx, iconSizePx)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(Utils.dipToPixels(5), 0, 0, 0)
+                setPadding(iconPadStartPx, 0, 0, 0)
                 tag = TAG_VIDEO_DOWNLOAD_BUTTON
             }
             linearLayout.addView(buttonImage)

@@ -6,7 +6,6 @@ import com.highcapable.kavaref.KavaRef.Companion.resolve
 import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.wmods.wppenhacer.xposed.utils.YukiLog
-import java.util.concurrent.CopyOnWriteArrayList
 
 object ViewHookDispatcher {
 
@@ -39,10 +38,19 @@ object ViewHookDispatcher {
         }
     }
 
-    private val attachListeners = CopyOnWriteArrayList<ViewListener>()
-    private val detachListeners = CopyOnWriteArrayList<ViewListener>()
-    private val setFlagsFilters = CopyOnWriteArrayList<SetFlagsFilter>()
-    private val frameMeasureListeners = CopyOnWriteArrayList<MeasureListener>()
+    @Volatile
+    private var attachListeners: Array<ViewListener> = emptyArray()
+
+    @Volatile
+    private var detachListeners: Array<ViewListener> = emptyArray()
+
+    @Volatile
+    private var setFlagsFilters: Array<SetFlagsFilter> = emptyArray()
+
+    @Volatile
+    private var frameMeasureListeners: Array<MeasureListener> = emptyArray()
+
+    private val registerLock = Any()
 
     @Volatile
     private var attachHooked = false
@@ -57,29 +65,26 @@ object ViewHookDispatcher {
     private var frameMeasureHooked = false
 
     fun onAttachedToWindow(packageParam: PackageParam, listener: ViewListener) {
-        attachListeners.add(listener)
-        if (attachHooked) return
-        synchronized(this) {
+        synchronized(registerLock) {
+            attachListeners = attachListeners + listener
             if (attachHooked) return
-            hookViewLifecycle(packageParam, "onAttachedToWindow", attachListeners)
+            hookViewLifecycle(packageParam, "onAttachedToWindow") { attachListeners }
             attachHooked = true
         }
     }
 
     fun onDetachedFromWindow(packageParam: PackageParam, listener: ViewListener) {
-        detachListeners.add(listener)
-        if (detachHooked) return
-        synchronized(this) {
+        synchronized(registerLock) {
+            detachListeners = detachListeners + listener
             if (detachHooked) return
-            hookViewLifecycle(packageParam, "onDetachedFromWindow", detachListeners)
+            hookViewLifecycle(packageParam, "onDetachedFromWindow") { detachListeners }
             detachHooked = true
         }
     }
 
     fun onSetFlags(packageParam: PackageParam, filter: SetFlagsFilter) {
-        setFlagsFilters.add(filter)
-        if (setFlagsHooked) return
-        synchronized(this) {
+        synchronized(registerLock) {
+            setFlagsFilters = setFlagsFilters + filter
             if (setFlagsHooked) return
             packageParam.apply {
                 View::class.java.resolve().firstMethod {
@@ -87,13 +92,15 @@ object ViewHookDispatcher {
                     parameters(Int::class, Int::class)
                 }.hook {
                     before {
+                        val filters = setFlagsFilters
+                        if (filters.isEmpty()) return@before
                         val view = instance as View
                         val original = args[0] as Int
                         val mask = args[1] as Int
                         var flags = original
-                        for (f in setFlagsFilters) {
+                        for (i in filters.indices) {
                             try {
-                                flags = f.filter(view, flags, mask)
+                                flags = filters[i].filter(view, flags, mask)
                             } catch (t: Throwable) {
                                 YukiLog.log(t)
                             }
@@ -110,9 +117,8 @@ object ViewHookDispatcher {
         DeferredSetFlags(packageParam, filter)
 
     fun onFrameLayoutMeasured(packageParam: PackageParam, listener: MeasureListener) {
-        frameMeasureListeners.add(listener)
-        if (frameMeasureHooked) return
-        synchronized(this) {
+        synchronized(registerLock) {
+            frameMeasureListeners = frameMeasureListeners + listener
             if (frameMeasureHooked) return
             packageParam.apply {
                 FrameLayout::class.java.resolve().firstMethod {
@@ -120,10 +126,12 @@ object ViewHookDispatcher {
                     parameters(Int::class, Int::class)
                 }.hook {
                     after {
+                        val listeners = frameMeasureListeners
+                        if (listeners.isEmpty()) return@after
                         val view = instance as FrameLayout
-                        for (l in frameMeasureListeners) {
+                        for (i in listeners.indices) {
                             try {
-                                l.onMeasured(view)
+                                listeners[i].onMeasured(view)
                             } catch (t: Throwable) {
                                 YukiLog.log(t)
                             }
@@ -135,10 +143,10 @@ object ViewHookDispatcher {
         }
     }
 
-    private fun hookViewLifecycle(
+    private inline fun hookViewLifecycle(
         packageParam: PackageParam,
         methodName: String,
-        listeners: List<ViewListener>
+        crossinline listenersProvider: () -> Array<ViewListener>
     ) {
         packageParam.apply {
             View::class.java.resolve().firstMethod {
@@ -146,10 +154,12 @@ object ViewHookDispatcher {
                 emptyParameters()
             }.hook {
                 after {
+                    val listeners = listenersProvider()
+                    if (listeners.isEmpty()) return@after
                     val view = instance as View
-                    for (l in listeners) {
+                    for (i in listeners.indices) {
                         try {
-                            l.onView(view)
+                            listeners[i].onView(view)
                         } catch (t: Throwable) {
                             YukiLog.log(t)
                         }

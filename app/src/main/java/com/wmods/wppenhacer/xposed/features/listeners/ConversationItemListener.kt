@@ -15,11 +15,12 @@ import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.core.components.FMessageWpp
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
-import com.wmods.wppenhacer.xposed.utils.ReflectionUtils
 import com.wmods.wppenhacer.xposed.utils.YukiLog
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ConcurrentHashMap
 
 class ConversationItemListener(
     loader: ClassLoader,
@@ -33,13 +34,17 @@ class ConversationItemListener(
     )
 
     companion object {
-        private const val FIELD_BOUND_MESSAGE_ID = "conversation_item_bound_message_id"
-
-        private val conversationListeners = CopyOnWriteArraySet<OnConversationItemListener>()
+        @Volatile
+        private var conversationListeners: Array<OnConversationItemListener> = emptyArray()
+        private val listenerLock = Any()
 
         private var adapter: WeakReference<ListAdapter>? = null
 
-        private val listItems = WeakHashMap<View, BoundConversationItem>()
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private val getFMessageMethodCache = ConcurrentHashMap<Class<*>, Method>()
+
+        private val listItems: MutableMap<View, BoundConversationItem> =
+            Collections.synchronizedMap(WeakHashMap())
 
         @JvmStatic
         fun unwrapBaseAdapter(adapter: ListAdapter?): BaseAdapter? {
@@ -60,7 +65,7 @@ class ConversationItemListener(
 
         @JvmStatic
         fun notifyDataSetChanged() {
-            Handler(Looper.getMainLooper()).post {
+            mainHandler.post {
                 val baseAdapter = unwrapBaseAdapter(adapter?.get())
                 baseAdapter?.notifyDataSetChanged()
             }
@@ -68,25 +73,27 @@ class ConversationItemListener(
 
         @JvmStatic
         fun addListener(listener: OnConversationItemListener) {
-            conversationListeners += listener
+            synchronized(listenerLock) {
+                if (conversationListeners.any { it === listener }) return
+                conversationListeners = conversationListeners + listener
+            }
         }
 
         @JvmStatic
         fun getBoundMessageId(view: View): String? {
-            return ReflectionUtils.getAdditionalInstanceField(
-                view,
-                FIELD_BOUND_MESSAGE_ID
-            ) as? String
+            return listItems[view]?.messageId
         }
 
         @JvmStatic
         fun isViewBoundToMessage(view: View, messageId: String): Boolean {
-            return getBoundMessageId(view) == messageId
+            return listItems[view]?.messageId == messageId
         }
 
         @JvmStatic
         fun forEachBoundItem(action: (ViewGroup, FMessageWpp) -> Unit) {
-            for ((view, item) in listItems.entries.toList()) {
+            val snapshot = synchronized(listItems) { listItems.entries.map { it.key to it.value } }
+            for (i in snapshot.indices) {
+                val (view, item) = snapshot[i]
                 val row = view as? ViewGroup ?: continue
                 if (!row.isAttachedToWindow) continue
                 try {
@@ -99,9 +106,14 @@ class ConversationItemListener(
 
         @JvmStatic
         fun findBoundView(key: FMessageWpp.Key): ViewGroup? {
-            return listItems.entries.firstOrNull { (view, item) ->
-                view.isAttachedToWindow && item.message.key == key
-            }?.key as? ViewGroup
+            synchronized(listItems) {
+                for ((view, item) in listItems.entries) {
+                    if (view.isAttachedToWindow && item.message.key == key) {
+                        return view as? ViewGroup
+                    }
+                }
+            }
+            return null
         }
 
         private fun bindViewToMessage(view: View, fMessage: FMessageWpp): BoundConversationItem {
@@ -109,11 +121,6 @@ class ConversationItemListener(
                 messageId = fMessage.key.messageID,
                 rowId = fMessage.rowId,
                 message = fMessage
-            )
-            ReflectionUtils.setAdditionalInstanceField(
-                view,
-                FIELD_BOUND_MESSAGE_ID,
-                boundItem.messageId
             )
             listItems[view] = boundItem
             return boundItem
@@ -156,11 +163,13 @@ class ConversationItemListener(
     private fun hookAdapterGetView(bubbleView: Class<*>) {
         Unobfuscator.loadConversationAdapterGetViewMethod(classLoader).hook {
             after {
+                val listeners = conversationListeners
+                if (listeners.isEmpty()) return@after
                 val row = result as? ViewGroup ?: return@after
                 if (!bubbleView.isInstance(row)) return@after
                 val fMessage = getRowMessage(row) ?: return@after
                 bindViewToMessage(row, fMessage)
-                notifyItemBind(fMessage, row)
+                notifyItemBind(listeners, fMessage, row)
             }
         }
     }
@@ -171,7 +180,8 @@ class ConversationItemListener(
 
         method.hook {
             after {
-                if (conversationListeners.isEmpty()) return@after
+                val listeners = conversationListeners
+                if (listeners.isEmpty()) return@after
                 if (WppCore.getCurrentConversation() == null) return@after
 
                 val row = args[0] as? ViewGroup ?: return@after
@@ -181,30 +191,55 @@ class ConversationItemListener(
                 if (fMessage.key != FMessageWpp(updatedObj).key) return@after
 
                 bindViewToMessage(row, fMessage)
-                notifyItemUpdate(fMessage, row, updateType)
+                notifyItemUpdate(listeners, fMessage, row, updateType)
             }
         }
     }
 
     private fun getRowMessage(row: ViewGroup): FMessageWpp? {
-        val fMessageObj = ReflectionUtils.callMethod(row, "getFMessage") ?: return null
+        val cls = row.javaClass
+        val method = getFMessageMethodCache[cls] ?: resolveGetFMessage(cls)?.also {
+            getFMessageMethodCache[cls] = it
+        } ?: return null
+        val fMessageObj = runCatching { method.invoke(row) }.getOrNull() ?: return null
         return FMessageWpp(fMessageObj)
     }
 
-    private fun notifyItemBind(fMessage: FMessageWpp, viewGroup: ViewGroup) {
-        for (listener in conversationListeners) {
+    private fun resolveGetFMessage(cls: Class<*>): Method? {
+        var cur: Class<*>? = cls
+        while (cur != null && cur != Any::class.java) {
             try {
-                listener.onItemBind(fMessage, viewGroup)
+                return cur.getDeclaredMethod("getFMessage").apply { isAccessible = true }
+            } catch (_: NoSuchMethodException) {
+                cur = cur.superclass
+            }
+        }
+        return null
+    }
+
+    private fun notifyItemBind(
+        listeners: Array<OnConversationItemListener>,
+        fMessage: FMessageWpp,
+        viewGroup: ViewGroup
+    ) {
+        for (i in listeners.indices) {
+            try {
+                listeners[i].onItemBind(fMessage, viewGroup)
             } catch (e: Throwable) {
                 logDebug(e)
             }
         }
     }
 
-    private fun notifyItemUpdate(fMessage: FMessageWpp, viewGroup: ViewGroup, updateType: Int) {
-        for (listener in conversationListeners) {
+    private fun notifyItemUpdate(
+        listeners: Array<OnConversationItemListener>,
+        fMessage: FMessageWpp,
+        viewGroup: ViewGroup,
+        updateType: Int
+    ) {
+        for (i in listeners.indices) {
             try {
-                listener.onItemUpdate(fMessage, viewGroup, updateType)
+                listeners[i].onItemUpdate(fMessage, viewGroup, updateType)
             } catch (e: Throwable) {
                 logDebug(e)
             }

@@ -1,0 +1,330 @@
+package com.wmods.wppenhacer.xposed.features.general
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PorterDuff
+import android.graphics.drawable.GradientDrawable
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.RelativeLayout
+import androidx.core.content.ContextCompat
+import com.wmods.wppenhacer.R
+import com.wmods.wppenhacer.xposed.core.Feature
+import com.wmods.wppenhacer.xposed.core.FeatureLoader
+import com.wmods.wppenhacer.xposed.core.WppCore
+import com.wmods.wppenhacer.xposed.core.components.FMessageWpp
+import com.wmods.wppenhacer.xposed.features.listeners.ConversationItemListener
+import com.wmods.wppenhacer.xposed.utils.Utils
+
+/**
+ * Adds a lightweight, semi-transparent pencil button on the left side of freshly sent messages
+ * for instant one-tap launch into WhatsApp's native EditMessageActivity.
+ *
+ * Hot-path design:
+ * - Zero DexKit lookups at startup (uses verified plain-string Intent extras from WA 2.27.1.71).
+ * - Unconditional registration gated by a @Volatile flag refreshed on Activity STARTED/RESUMED.
+ * - One recycled ImageView + one EditState holder per row (no per-bind lambda/drawable allocations).
+ * - Pure GPU translationX/translationY positioning when parent is not a RelativeLayout.
+ */
+class QuickEditMessage(loader: ClassLoader, preferences: SharedPreferences) :
+    Feature(loader, preferences) {
+
+    private class EditState {
+        var messageId: String = ""
+        var remoteJid: String = ""
+        var isFromMe: Boolean = false
+        var anchor: View? = null
+        var layoutListener: View.OnLayoutChangeListener? = null
+    }
+
+    @Volatile
+    private var enabled: Boolean = true
+
+    private var mainLayoutId: Int = 0
+    private var messageTextId: Int = 0
+    private var captionId: Int = 0
+    private var statusId: Int = 0
+    private var iconSizePx: Int = 0
+    private var iconPadPx: Int = 0
+    private var sideGapPx: Int = 0
+    private var bottomOffsetPx: Int = 0
+    private var lastLaunchElapsedMs: Long = 0L
+
+    private var cachedDarkMode: Boolean? = null
+    private var cachedBgState: GradientDrawable.ConstantState? = null
+    private var cachedIconTint: Int = Color.WHITE
+
+    override fun doHook() {
+        enabled = xprefs.getBoolean(PREF_KEY, true)
+        mainLayoutId = Utils.getID("main_layout", "id")
+        messageTextId = Utils.getID("message_text", "id")
+        captionId = Utils.getID("caption", "id")
+        statusId = Utils.getID("status", "id")
+
+        val density = Utils.application.resources.displayMetrics.density
+        iconSizePx = (ICON_SIZE_DP * density + 0.5f).toInt()
+        iconPadPx = (ICON_PAD_DP * density + 0.5f).toInt()
+        sideGapPx = (SIDE_GAP_DP * density + 0.5f).toInt()
+        bottomOffsetPx = (BOTTOM_OFFSET_DP * density + 0.5f).toInt()
+
+        // Keep @Volatile enabled fresh without hitting SharedPreferences on every row bind.
+        WppCore.addListenerActivity { _, type ->
+            if (type == WppCore.ActivityChangeState.ChangeType.STARTED ||
+                type == WppCore.ActivityChangeState.ChangeType.RESUMED
+            ) {
+                enabled = xprefs.getBoolean(PREF_KEY, true)
+            }
+        }
+
+        ConversationItemListener.addListener(object :
+            ConversationItemListener.OnConversationItemListener {
+            override fun onItemBind(fMessage: FMessageWpp, viewGroup: ViewGroup) {
+                bindButton(fMessage, viewGroup)
+            }
+        })
+    }
+
+    private fun bindButton(fMessage: FMessageWpp, row: ViewGroup) {
+        val existing = row.getTag(TAG_BUTTON_KEY) as? ImageView
+        if (!enabled || mainLayoutId == 0 || !isEligibleForQuickEdit(fMessage, row)) {
+            if (existing != null && existing.visibility != View.GONE) {
+                existing.visibility = View.GONE
+            }
+            return
+        }
+
+        val key = fMessage.key
+        val rawJid = key.remoteJid.phoneRawString ?: key.remoteJid.toString()
+        if (rawJid.isEmpty() || key.messageID.isEmpty()) {
+            if (existing != null && existing.visibility != View.GONE) {
+                existing.visibility = View.GONE
+            }
+            return
+        }
+
+        val mainLayout = row.findViewById<View>(mainLayoutId) ?: run {
+            if (existing != null && existing.visibility != View.GONE) {
+                existing.visibility = View.GONE
+            }
+            return
+        }
+
+        val button = existing ?: createButton(row, mainLayout).also {
+            row.setTag(TAG_BUTTON_KEY, it)
+        }
+
+        val state = button.tag as EditState
+        state.messageId = key.messageID
+        state.remoteJid = rawJid
+        state.isFromMe = key.isFromMe
+
+        if (state.anchor !== mainLayout) {
+            state.anchor?.let { prev -> state.layoutListener?.let(prev::removeOnLayoutChangeListener) }
+            state.anchor = mainLayout
+            val parent = mainLayout.parent
+            if (parent !is RelativeLayout || mainLayout.id == View.NO_ID) {
+                val listener = state.layoutListener ?: View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    positionOverlay(button, mainLayout, row)
+                }.also { state.layoutListener = it }
+                mainLayout.addOnLayoutChangeListener(listener)
+                positionOverlay(button, mainLayout, row)
+            }
+        } else if (state.layoutListener != null) {
+            positionOverlay(button, mainLayout, row)
+        }
+
+        applyThemeIfNeeded(button, row.context)
+        if (button.visibility != View.VISIBLE) {
+            button.alpha = IDLE_ALPHA
+            button.scaleX = 1f
+            button.scaleY = 1f
+            button.visibility = View.VISIBLE
+        }
+    }
+
+    private fun isEligibleForQuickEdit(fMessage: FMessageWpp, row: ViewGroup): Boolean {
+        val key = fMessage.key
+        if (!key.isFromMe) return false
+
+        val ts = fMessage.timeStamp
+        if (ts <= 0L) return false
+        val age = System.currentTimeMillis() - ts
+        if (age < 0L || age >= EDIT_WINDOW_MS) return false
+
+        // Must be a sent message row with a visible delivery/status tick (excludes system rows).
+        if (statusId != 0 && row.findViewById<View?>(statusId) == null) return false
+
+        // Must contain editable text or media caption.
+        val hasText = (messageTextId != 0 && row.findViewById<View?>(messageTextId) != null) ||
+            (captionId != 0 && row.findViewById<View?>(captionId) != null)
+        return hasText
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createButton(row: ViewGroup, mainLayout: View): ImageView {
+        val ctx = row.context
+        val state = EditState()
+        val button = ImageView(ctx).apply {
+            tag = state
+            setPadding(iconPadPx, iconPadPx, iconPadPx, iconPadPx)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            alpha = IDLE_ALPHA
+            isClickable = true
+            isFocusable = false
+            contentDescription = "Quick edit message"
+            elevation = 2f
+            val drawable = ContextCompat.getDrawable(
+                FeatureLoader.moduleContext,
+                R.drawable.ic_quick_edit_pencil
+            )?.mutate()
+            if (drawable != null) setImageDrawable(drawable)
+        }
+
+        // Snappy press feedback (pure RenderThread property animations, zero relayout).
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE).alpha(ACTIVE_ALPHA)
+                        .setDuration(PRESS_ANIM_MS).start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    v.animate().scaleX(1f).scaleY(1f).alpha(IDLE_ALPHA)
+                        .setDuration(RELEASE_ANIM_MS).start()
+                }
+            }
+            false
+        }
+
+        button.setOnClickListener { v ->
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastLaunchElapsedMs < LAUNCH_DEBOUNCE_MS) return@setOnClickListener
+            lastLaunchElapsedMs = now
+            val s = v.tag as EditState
+            if (!s.isFromMe || s.messageId.isEmpty() || s.remoteJid.isEmpty()) return@setOnClickListener
+            launchNativeEdit(v.context, s.messageId, s.remoteJid)
+        }
+
+        val bubbleParent = mainLayout.parent
+        if (bubbleParent is RelativeLayout && mainLayout.id != View.NO_ID) {
+            val lp = RelativeLayout.LayoutParams(iconSizePx, iconSizePx).apply {
+                addRule(RelativeLayout.LEFT_OF, mainLayout.id)
+                addRule(RelativeLayout.ALIGN_BOTTOM, mainLayout.id)
+                rightMargin = sideGapPx
+                bottomMargin = bottomOffsetPx
+            }
+            bubbleParent.addView(button, lp)
+        } else {
+            val lp = when (row) {
+                is FrameLayout -> FrameLayout.LayoutParams(iconSizePx, iconSizePx, Gravity.TOP or Gravity.START)
+                else -> ViewGroup.LayoutParams(iconSizePx, iconSizePx)
+            }
+            row.addView(button, lp)
+            positionOverlay(button, mainLayout, row)
+        }
+
+        return button
+    }
+
+    private fun positionOverlay(button: ImageView, mainLayout: View, row: ViewGroup) {
+        if (mainLayout.width == 0 || mainLayout.height == 0) {
+            mainLayout.post {
+                if (mainLayout.width > 0 && button.parent === row) {
+                    applyTranslation(button, mainLayout, row)
+                }
+            }
+            return
+        }
+        applyTranslation(button, mainLayout, row)
+    }
+
+    private fun applyTranslation(button: ImageView, mainLayout: View, row: ViewGroup) {
+        var left = mainLayout.left
+        var top = mainLayout.top
+        var p = mainLayout.parent
+        while (p is View && p !== row) {
+            left += p.left
+            top += p.top
+            p = p.parent
+        }
+        val targetX = (left - iconSizePx - sideGapPx).coerceAtLeast(0).toFloat()
+        val targetY = (top + mainLayout.height - iconSizePx - bottomOffsetPx).coerceAtLeast(0).toFloat()
+        button.translationX = targetX
+        button.translationY = targetY
+    }
+
+    private fun applyThemeIfNeeded(button: ImageView, context: Context) {
+        val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        if (cachedDarkMode != isDark || cachedBgState == null) {
+            cachedDarkMode = isDark
+            cachedIconTint = if (isDark) Color.WHITE else 0xFF111B21.toInt()
+            val bgColor = if (isDark) 0x66000000 else 0x55FFFFFF
+            val bg = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(bgColor)
+            }
+            cachedBgState = bg.constantState
+        }
+        if (button.background == null) {
+            button.background = cachedBgState?.newDrawable()
+        }
+        @Suppress("DEPRECATION")
+        button.drawable?.setColorFilter(cachedIconTint, PorterDuff.Mode.SRC_IN)
+    }
+
+    private fun launchNativeEdit(context: Context, messageId: String, remoteJid: String) {
+        val activity = WppCore.getCurrentActivity() ?: context
+        try {
+            val intent = Intent().apply {
+                setClassName(context.packageName, EDIT_ACTIVITY_CLASS)
+                putExtra(EXTRA_SOURCE_TYPE, SOURCE_TYPE_CHAT)
+                putExtra(EXTRA_KEY_ID, messageId)
+                putExtra(EXTRA_KEY_FROM_ME, true)
+                putExtra(EXTRA_KEY_JID, remoteJid)
+                if (activity !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(intent)
+        } catch (e: Throwable) {
+            log("Failed to launch EditMessageActivity: ${e.message}")
+        }
+    }
+
+    override fun getPluginName(): String = "Quick Edit Message"
+
+    companion object {
+        const val PREF_KEY = "quick_edit_button"
+        private const val TAG_BUTTON_KEY = 0x6409_51ED
+
+        private const val EDIT_ACTIVITY_CLASS = "com.whatsapp.conversation.EditMessageActivity"
+        private const val EXTRA_SOURCE_TYPE = "message_source_type"
+        private const val SOURCE_TYPE_CHAT = "CHAT"
+        private const val EXTRA_KEY_ID = "fMessageKeyId"
+        private const val EXTRA_KEY_FROM_ME = "fMessageKeyFromMe"
+        private const val EXTRA_KEY_JID = "fMessageKeyJid"
+
+        // WhatsApp allows editing sent messages within 15 minutes (10s safety margin).
+        private const val EDIT_WINDOW_MS = 14L * 60L * 1000L + 50L * 1000L
+        private const val LAUNCH_DEBOUNCE_MS = 300L
+
+        private const val ICON_SIZE_DP = 28f
+        private const val ICON_PAD_DP = 6f
+        private const val SIDE_GAP_DP = 6f
+        private const val BOTTOM_OFFSET_DP = 6f
+
+        private const val IDLE_ALPHA = 0.50f
+        private const val ACTIVE_ALPHA = 0.96f
+        private const val PRESS_SCALE = 0.88f
+        private const val PRESS_ANIM_MS = 65L
+        private const val RELEASE_ANIM_MS = 120L
+    }
+}
