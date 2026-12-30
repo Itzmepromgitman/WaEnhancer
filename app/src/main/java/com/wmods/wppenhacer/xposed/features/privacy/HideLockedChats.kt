@@ -44,6 +44,12 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     private val detectors = WeakHashMap<Activity, GestureDetector>()
 
     @Volatile
+    private var lastActivityRef: WeakReference<Activity>? = null
+
+    @Volatile
+    private var lastDetector: GestureDetector? = null
+
+    @Volatile
     private var lastLeftSwipeMs: Long = 0L
 
     override fun doHook() {
@@ -54,7 +60,9 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         lockedActivityClass = resolveLockedConversationsActivity()
 
         MenuHome.addMenuItem(HomeButton.LOCKED_CHATS, ::insertLockedChatsMenuItem)
-        hookHideLockedBanner()
+        if (resolvedIds.isNotEmpty() || resolvedBannerClasses.isNotEmpty()) {
+            hookHideLockedBanner()
+        }
         hookDoubleLeftSwipe()
     }
 
@@ -110,11 +118,18 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
                 parameters(MotionEvent::class.java)
             }.hook {
                 before {
-                    if (!xprefs.getBoolean(PREF_KEY, false)) return@before
                     val event = args.getOrNull(0) as? MotionEvent ?: return@before
                     val activity = instance as? Activity ?: return@before
-                    val detector = synchronized(detectors) {
-                        detectors.getOrPut(activity) { createSwipeDetector(activity) }
+                    // Lock-free fast path for the active HomeActivity instance
+                    val detector = if (lastActivityRef?.get() === activity && lastDetector != null) {
+                        lastDetector!!
+                    } else {
+                        synchronized(detectors) {
+                            detectors.getOrPut(activity) { createSwipeDetector(activity) }.also {
+                                lastActivityRef = WeakReference(activity)
+                                lastDetector = it
+                            }
+                        }
                     }
                     detector.onTouchEvent(event)
                 }

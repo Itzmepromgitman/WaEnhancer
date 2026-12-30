@@ -42,6 +42,7 @@ import java.io.InputStream
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
 /**
@@ -49,13 +50,20 @@ import kotlin.math.min
  * When a contact's profile screen (ContactInfoActivity / GroupChatInfoActivity)
  * is opened, both the custom "Set photo" and the contact's "Real photo" are
  * displayed side by side with controls to change or reset the photo.
+ *
+ * Performance:
+ * - Uses an in-memory [ConcurrentHashMap] index so profile photo stream hooks
+ *   perform O(1) lookup with zero disk stat() syscalls or Regex allocations.
+ * - Uses two-pass [BitmapFactory.Options] downsampling to avoid decoding huge
+ *   gallery images into memory when saving or rendering circular thumbnails.
  */
 class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreferences) :
     Feature(classLoader, preferences) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val pendingJidByActivity = WeakHashMap<Activity, String>()
-    private val cardRefByActivity = WeakHashMap<Activity, WeakReference<LinearLayout>>()
+    private val boundKeyByCard = WeakHashMap<LinearLayout, String>()
+    private val customPhotoIndex = ConcurrentHashMap<String, File>()
 
     @Volatile
     private var getProfilePhotoMethod: Method? = null
@@ -63,6 +71,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
     override fun doHook() {
         if (!xprefs.getBoolean(PREF_KEY, false)) return
 
+        preloadCustomPhotoIndex()
         hookProfilePhotoStream()
         installInfoCard(".ContactInfoActivity", "jid.UserJid")
         installInfoCard(".GroupChatInfoActivity", "jid.GroupJid")
@@ -70,13 +79,25 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
 
     override fun getPluginName(): String = "Custom Profile Photo"
 
+    private fun preloadCustomPhotoIndex() {
+        val dir = getPhotoDir()
+        val files = dir.listFiles() ?: return
+        for (file in files) {
+            if (file.isFile && file.name.endsWith(".jpg") && file.length() > 0L) {
+                val key = file.name.removeSuffix(".jpg")
+                customPhotoIndex[key] = file
+            }
+        }
+    }
+
     private fun hookProfilePhotoStream() {
         runCatching {
             val method = Unobfuscator.loadGetProfilePhotoMethod(classLoader)
             getProfilePhotoMethod = method
             method.hook {
                 before {
-                    if (!xprefs.getBoolean(PREF_KEY, false)) return@before
+                    // Fast path: skip immediately when no custom photos exist
+                    if (customPhotoIndex.isEmpty()) return@before
                     if (bypassCustomPhoto.get() == true) return@before
                     val contactObj = args.firstOrNull { it != null && WaContactWpp.TYPE.isInstance(it) }
                         ?: return@before
@@ -85,10 +106,8 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                         userJid.phoneRawString ?: userJid.userRawString
                     }.getOrNull() ?: return@before
 
-                    val customFile = getCustomPhotoFile(jidKey)
-                    if (customFile.exists() && customFile.length() > 0L) {
-                        result = FileInputStream(customFile)
-                    }
+                    val customFile = customPhotoIndex[sanitizeKey(jidKey)] ?: return@before
+                    result = FileInputStream(customFile)
                 }
             }
         }.onFailure { logDebug(it) }
@@ -130,7 +149,12 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
 
                     val existing = decor.findViewWithTag<LinearLayout>(CARD_TAG)
                     if (existing != null) {
-                        bindCard(current, existing, rawJidObj, jidKey)
+                        val safeKey = sanitizeKey(jidKey)
+                        val stamp = customPhotoIndex[safeKey]?.lastModified() ?: 0L
+                        val boundKey = "$safeKey:$stamp"
+                        if (synchronized(boundKeyByCard) { boundKeyByCard[existing] } != boundKey) {
+                            bindCard(current, existing, rawJidObj, jidKey)
+                        }
                         return
                     }
 
@@ -153,9 +177,6 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                         setMargins(side, vert, side, vert)
                     }
                     host.addView(card, 0, lp)
-                    synchronized(cardRefByActivity) {
-                        cardRefByActivity[current] = WeakReference(card)
-                    }
                     bindCard(current, card, rawJidObj, jidKey)
                 }
 
@@ -194,17 +215,19 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
     private fun savePickedPhoto(activity: Activity, uri: Uri, jidKey: String) {
         Utils.executor.execute {
             try {
-                val decoded = activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream)
-                } ?: throw IllegalStateException("Could not read selected image")
+                val decoded = decodeSampledFromUri(activity, uri, MAX_PHOTO_PX)
+                    ?: throw IllegalStateException("Could not read selected image")
 
                 val cropped = centerCropSquare(decoded, MAX_PHOTO_PX)
-                val targetFile = getCustomPhotoFile(jidKey)
+                val safeKey = sanitizeKey(jidKey)
+                val targetFile = File(getPhotoDir(), "$safeKey.jpg")
                 targetFile.parentFile?.mkdirs()
                 FileOutputStream(targetFile).use { out ->
-                    cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    cropped.compress(Bitmap.CompressFormat.JPEG, 90, out)
                 }
                 if (cropped !== decoded) decoded.recycle()
+                cropped.recycle()
+                customPhotoIndex[safeKey] = targetFile
 
                 mainHandler.post {
                     Utils.showToast("Custom photo set! Reopen chat to refresh everywhere.")
@@ -254,12 +277,16 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         val accent = Color.parseColor("#00A884")
         val dangerBg = if (isDark) Color.parseColor("#3A2426") else Color.parseColor("#FDECEC")
         val dangerText = if (isDark) Color.parseColor("#F17878") else Color.parseColor("#C62828")
-        val customFile = getCustomPhotoFile(jidKey)
-        val hasCustom = customFile.exists() && customFile.length() > 0L
+        val safeKey = sanitizeKey(jidKey)
+        val customFile = customPhotoIndex[safeKey]
+        val hasCustom = customFile != null && customFile.exists() && customFile.length() > 0L
+
+        synchronized(boundKeyByCard) {
+            boundKeyByCard[card] = "$safeKey:${if (hasCustom) customFile!!.lastModified() else 0L}"
+        }
 
         card.removeAllViews()
 
-        // Title
         val title = TextView(activity).apply {
             text = "Custom Profile Photo"
             setTextColor(primaryText)
@@ -268,7 +295,6 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         }
         card.addView(title)
 
-        // Subtitle
         val subtitle = TextView(activity).apply {
             text = if (hasCustom) {
                 "Showing both your set photo and the real photo"
@@ -281,7 +307,6 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         }
         card.addView(subtitle)
 
-        // Side-by-side preview row (only shown when a custom photo is set)
         if (hasCustom) {
             val row = LinearLayout(activity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -309,22 +334,33 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
             row.addView(realCol.container, colLp)
             card.addView(row)
 
+            val fileRef = customFile!!
             val weakActivity = WeakReference(activity)
             Utils.executor.execute {
-                val customBmp = runCatching { BitmapFactory.decodeFile(customFile.absolutePath) }.getOrNull()
-                val realBmp = loadRealPhotoBitmap(rawJidObj)
+                val customThumb = decodeSampledFromFile(fileRef, THUMB_PX)
+                val realThumb = loadRealPhotoBitmap(rawJidObj, fullImage = false)
                 mainHandler.post {
                     val act = weakActivity.get() ?: return@post
                     if (act.isFinishing || act.isDestroyed) return@post
-                    if (customBmp != null) {
-                        val circular = makeCircularBitmap(customBmp)
+                    if (customThumb != null) {
+                        val circular = makeCircularBitmap(customThumb)
+                        if (circular !== customThumb) customThumb.recycle()
                         setCol.imageView.setImageBitmap(circular)
-                        setCol.imageView.setOnClickListener { showPreviewDialog(act, "Set photo", customBmp) }
+                        setCol.imageView.setOnClickListener {
+                            showPreviewFromLoader(act, "Set photo") {
+                                decodeSampledFromFile(fileRef, MAX_PHOTO_PX)
+                            }
+                        }
                     }
-                    if (realBmp != null) {
-                        val circular = makeCircularBitmap(realBmp)
+                    if (realThumb != null) {
+                        val circular = makeCircularBitmap(realThumb)
+                        if (circular !== realThumb) realThumb.recycle()
                         realCol.imageView.setImageBitmap(circular)
-                        realCol.imageView.setOnClickListener { showPreviewDialog(act, "Real photo", realBmp) }
+                        realCol.imageView.setOnClickListener {
+                            showPreviewFromLoader(act, "Real photo") {
+                                loadRealPhotoBitmap(rawJidObj, fullImage = true)
+                            }
+                        }
                     } else {
                         realCol.placeholderText.text = "No photo"
                         realCol.placeholderText.visibility = View.VISIBLE
@@ -333,7 +369,6 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
             }
         }
 
-        // Action buttons row
         val actions = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -353,8 +388,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
             }
             setOnClickListener { launchPicker(activity, jidKey) }
         }
-        val setLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        actions.addView(setBtn, setLp)
+        actions.addView(setBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         if (hasCustom) {
             val resetBtn = TextView(activity).apply {
@@ -370,7 +404,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                     setColor(dangerBg)
                 }
                 setOnClickListener {
-                    runCatching { customFile.delete() }
+                    customPhotoIndex.remove(safeKey)?.let { runCatching { it.delete() } }
                     Utils.showToast("Custom profile photo removed")
                     bindCard(activity, card, rawJidObj, jidKey)
                 }
@@ -456,19 +490,31 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         return AvatarColumnViews(col, iv, placeholder)
     }
 
-    private fun showPreviewDialog(activity: Activity, title: String, bitmap: Bitmap) {
-        val iv = ImageView(activity).apply {
-            setImageBitmap(bitmap)
-            adjustViewBounds = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            val pad = dp(activity, 12)
-            setPadding(pad, pad, pad, pad)
+    private fun showPreviewFromLoader(
+        activity: Activity,
+        title: String,
+        loader: () -> Bitmap?
+    ) {
+        val weakActivity = WeakReference(activity)
+        Utils.executor.execute {
+            val bitmap = runCatching(loader).getOrNull() ?: return@execute
+            mainHandler.post {
+                val act = weakActivity.get() ?: return@post
+                if (act.isFinishing || act.isDestroyed) return@post
+                val iv = ImageView(act).apply {
+                    setImageBitmap(bitmap)
+                    adjustViewBounds = true
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    val pad = dp(act, 12)
+                    setPadding(pad, pad, pad, pad)
+                }
+                AlertDialogWpp(act)
+                    .setTitle(title)
+                    .setView(iv)
+                    .setPositiveButton("Close") { dialog, _ -> dialog?.dismiss() }
+                    .show()
+            }
         }
-        AlertDialogWpp(activity)
-            .setTitle(title)
-            .setView(iv)
-            .setPositiveButton("Close") { dialog, _ -> dialog?.dismiss() }
-            .show()
     }
 
     private fun launchPicker(activity: Activity, jidKey: String) {
@@ -490,14 +536,14 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         }
     }
 
-    private fun loadRealPhotoBitmap(rawJidObj: Any?): Bitmap? {
+    private fun loadRealPhotoBitmap(rawJidObj: Any?, fullImage: Boolean): Bitmap? {
         if (rawJidObj == null) return null
         return try {
             bypassCustomPhoto.set(true)
             val userJid = FMessageWpp.UserJid(rawJidObj)
             val waContact = WaContactWpp.getWaContactFromJid(userJid) ?: return null
-            val stream: InputStream = waContact.getProfilePhoto(true)
-                ?: waContact.getProfilePhoto(false)
+            val stream: InputStream = waContact.getProfilePhoto(fullImage)
+                ?: waContact.getProfilePhoto(!fullImage)
                 ?: return null
             stream.use { BitmapFactory.decodeStream(it) }
         } catch (t: Throwable) {
@@ -508,6 +554,38 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         }
     }
 
+    private fun decodeSampledFromUri(activity: Activity, uri: Uri, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        activity.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return activity.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, decodeOpts)
+        }
+    }
+
+    private fun decodeSampledFromFile(file: File, maxDim: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDim)
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeFile(file.absolutePath, decodeOpts)
+    }
+
+    private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
+        var inSampleSize = 1
+        if (width > maxDim || height > maxDim) {
+            val halfW = width / 2
+            val halfH = height / 2
+            while (halfW / inSampleSize >= maxDim && halfH / inSampleSize >= maxDim) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize
+    }
+
     private fun extractJidKey(rawJidObj: Any?): String? {
         if (rawJidObj == null) return null
         return runCatching {
@@ -516,10 +594,12 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         }.getOrNull()
     }
 
-    private fun getCustomPhotoFile(jidKey: String): File {
-        val safeName = jidKey.replace(Regex("[^a-zA-Z0-9_@.-]"), "_")
-        val dir = File(Utils.application.filesDir, DIR_NAME)
-        return File(dir, "$safeName.jpg")
+    private fun sanitizeKey(jidKey: String): String {
+        return SAFE_NAME_REGEX.replace(jidKey, "_")
+    }
+
+    private fun getPhotoDir(): File {
+        return File(Utils.application.filesDir, DIR_NAME)
     }
 
     private fun centerCropSquare(src: Bitmap, maxSize: Int): Bitmap {
@@ -566,6 +646,8 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         private const val DIR_NAME = "wae_custom_pfp"
         private const val REQUEST_CODE_PICK_PFP = 47291
         private const val MAX_PHOTO_PX = 1024
+        private const val THUMB_PX = 256
+        private val SAFE_NAME_REGEX = Regex("[^a-zA-Z0-9_@.-]")
         private val bypassCustomPhoto = ThreadLocal.withInitial { false }
     }
 }
