@@ -100,6 +100,8 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     @Volatile
     private var authResultHooked: Boolean = false
 
+    private var deferredSetFlags: ViewHookDispatcher.DeferredSetFlags? = null
+
     override fun doHook() {
         enabled = xprefs.getBoolean(PREF_KEY, false)
         lockedStubId = Utils.getID(LOCKED_CHATS_STUB_NAME, "id")
@@ -114,6 +116,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         hookListViewHeaders()
         hookHideLockedBanner()
         hookDoubleLeftSwipe()
+        if (enabled) deferredSetFlags?.activate()
         log("HideLockedChats initialized (enabled=$enabled, stubId=0x${lockedStubId.toString(16)}, label=$lockedLabelLower)")
     }
 
@@ -174,6 +177,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     private fun refreshEnabled(): Boolean {
         val current = xprefs.getBoolean(PREF_KEY, false)
         enabled = current
+        if (current) deferredSetFlags?.activate()
         return current
     }
 
@@ -265,11 +269,11 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
             }
         }
 
-        ViewHookDispatcher.onSetFlags(this) { view, flags, mask ->
-            if (!enabled) return@onSetFlags flags
-            if ((mask and VISIBILITY_MASK) == 0) return@onSetFlags flags
+        deferredSetFlags = ViewHookDispatcher.deferSetFlags(this) { view, flags, mask ->
+            if (!enabled) return@deferSetFlags flags
+            if ((mask and VISIBILITY_MASK) == 0) return@deferSetFlags flags
             if (isMarkedHidden(view) || isLockedChatsEntryView(view)) {
-                return@onSetFlags (flags and VISIBILITY_MASK.inv()) or View.GONE
+                return@deferSetFlags (flags and VISIBILITY_MASK.inv()) or View.GONE
             }
             flags
         }

@@ -150,7 +150,18 @@ print(f'Validated {len(files)} XML files cleanly.')
 
     grep -q "Itzmepromgitman/WaEnhancer" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/UpdateChecker.kt"
     grep -q "Itzmepromgitman/WaEnhancer" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/ui/fragments/HomeFragment.kt"
-    echo "All custom feature & updater checks PASSED!"
+
+    echo "=== Verifying Startup & Hot-Path Optimizations ==="
+    grep -q 'COMPACT_PREFIX = "v4|"' "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/devkit/UnobfuscatorCache.kt"
+    grep -q "fun warmUpStrings()" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/devkit/UnobfuscatorCache.kt"
+    grep -q '"loadFreezeSeenMethod"' "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/devkit/Unobfuscator.kt"
+    grep -q "injectedAssets" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/patch/GlobalResourceHooker.kt"
+    grep -q "installHooksLocked" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/components/SharedPreferencesWrapper.kt"
+    grep -q "JOB_ANOMALY_DETECTORS_PROP = 1442" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/features/general/PropsHook.kt"
+    grep -q "deferSetFlags" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/features/privacy/HideLockedChats.kt"
+    grep -q "binarySearch(idsFilter" "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/features/general/Others.kt"
+    grep -q 'getBoolean("update_check", false)' "$REPO_ROOT/app/src/main/java/com/wmods/wppenhacer/xposed/core/FeatureLoader.kt"
+    echo "All custom feature, updater & optimization checks PASSED!"
     ;;
 
   *)

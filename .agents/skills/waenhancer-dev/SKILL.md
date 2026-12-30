@@ -109,6 +109,13 @@ Verified IDs & classes inside WhatsApp `2.27.1.71`:
 9. **Persistent APK signing & upstream sync:**
    - Releases are signed using GitHub Actions secrets `KEY_STORE`, `KEY_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD`. Never regenerate or delete these secrets or future APKs won't install on top of existing installs.
    - Release tags use `custom-<version>-<sha>`. Always parse commit hash via `tagName.substringAfterLast("-")`.
+   - Daily `schedule:` auto-sync cron in `.github/workflows/sync-and-build.yml` is disabled so upstream merges only run manually via `workflow_dispatch` (`-X ours`), and `update_check` defaults to `false`.
+10. **Startup & hot-path invariants (verified on WhatsApp `2.27.1.71`):**
+   - Pass explicit string keys to `UnobfuscatorCache.get*` (never rely on `Thread.currentThread().stackTrace`).
+   - Keep `v4|` compact codecs (with JSON fallback + one-time migration) and async `warmUpStrings()`.
+   - Keep `GlobalResourceHooker`'s cached `addAssetPath`/`getAssets` methods + `WeakHashMap` dedup, lazy `SharedPreferencesWrapper` with `@Volatile Array`, `HideLockedChats`'s `deferSetFlags`, `HideTabs`'s direct subclass `onMeasure`, `Others.filterItems`'s sorted `IntArray`, and `CustomProfilePhoto.sanitizeKey`'s char-scan fast path.
+   - `PropsHook` disables AB prop `1442` (`registerJobAnomalyDetectors` cold-start thread/detectors). AB prop `14282` (`maybeDisableRuntimeVerification`) is documented but left off by default.
+   - Keep `AntiUpdater.kt` enabled so WhatsApp itself stays update-locked when desired.
 
 ## 5. Verification & Build Checklist
 
@@ -117,5 +124,5 @@ Verified IDs & classes inside WhatsApp `2.27.1.71`:
    ./scripts/wa-context.sh verify
    ```
 2. For hot-path changes, run a quick JVM micro-benchmark with `javac`/`java` to compare before vs after.
-3. Push to both `feat/hide-locked-chats` and `master` on `Itzmepromgitman/WaEnhancer` — GitHub Actions runs `sync-and-build.yml`, verifies all custom feature anchors, compiles `assembleWhatsappRelease`, and publishes a persistently signed APK release.
+3. Push to `master` on `Itzmepromgitman/WaEnhancer` — GitHub Actions runs `sync-and-build.yml`, verifies all custom feature & optimization anchors, compiles `assembleWhatsappRelease`, and publishes a persistently signed APK release.
 4. Note: Runtime testing inside WhatsApp requires a rooted device with LSPosed. When diagnosing a runtime issue, check **LSPosed → Logs** for `[Hide Locked Chats]` or `[Custom Profile Photo]`.

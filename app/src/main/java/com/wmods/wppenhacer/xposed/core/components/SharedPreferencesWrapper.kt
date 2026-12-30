@@ -10,7 +10,6 @@ import com.highcapable.yukihookapi.hook.param.PackageParam
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator.loadSharedPreferencesClasses
 import com.wmods.wppenhacer.xposed.utils.ReflectionUtils
 import java.lang.reflect.Method
-import java.util.concurrent.CopyOnWriteArraySet
 
 class SharedPreferencesWrapper(private val mPreferences: SharedPreferences) : SharedPreferences {
     override fun getAll(): MutableMap<String?, *>? {
@@ -73,10 +72,34 @@ class SharedPreferencesWrapper(private val mPreferences: SharedPreferences) : Sh
     }
 
     companion object {
-        private val prefHook = CopyOnWriteArraySet<SPrefHook>()
+        private val registerLock = Any()
+
+        @Volatile
+        private var prefHooks: Array<SPrefHook> = emptyArray()
+
+        @Volatile
+        private var pendingPackageParam: PackageParam? = null
+
+        @Volatile
+        private var pendingClassLoader: ClassLoader? = null
+
+        @Volatile
+        private var hooksInstalled = false
 
         @Throws(Exception::class)
         fun hookInit(packageParam: PackageParam, classLoader: ClassLoader) {
+            synchronized(registerLock) {
+                pendingPackageParam = packageParam
+                pendingClassLoader = classLoader
+                if (prefHooks.isNotEmpty() && !hooksInstalled) {
+                    installHooksLocked(packageParam, classLoader)
+                }
+            }
+        }
+
+        private fun installHooksLocked(packageParam: PackageParam, classLoader: ClassLoader) {
+            if (hooksInstalled) return
+            hooksInstalled = true
             packageParam.apply {
                 ReflectionUtils.findClass("android.app.ContextImpl", classLoader).resolve()
                     .firstMethod {
@@ -138,16 +161,25 @@ class SharedPreferencesWrapper(private val mPreferences: SharedPreferences) : Sh
         }
 
         fun addHook(hook: SPrefHook?) {
-            prefHook.add(hook!!)
+            val nonNull = hook ?: return
+            synchronized(registerLock) {
+                prefHooks = prefHooks + nonNull
+                val param = pendingPackageParam
+                val loader = pendingClassLoader
+                if (param != null && loader != null && !hooksInstalled) {
+                    installHooksLocked(param, loader)
+                }
+            }
         }
 
         private fun applyHook(key: String?, value: Any?): Any? {
-            if (prefHook.isEmpty()) return value
-            var value = value
-            for (hook in prefHook) {
-                value = hook.hookValue(key, value)
+            val hooks = prefHooks
+            if (hooks.isEmpty()) return value
+            var current = value
+            for (i in hooks.indices) {
+                current = hooks[i].hookValue(key, current)
             }
-            return value
+            return current
         }
     }
 }

@@ -14,6 +14,10 @@ class PropsHook(classLoader: ClassLoader, preferences: SharedPreferences) :
     Feature(classLoader, preferences) {
 
     override fun doHook() {
+        // Verified in WhatsApp 2.27.1.71 AbstractAppShellDelegate.registerJobAnomalyDetectors:
+        // skips spawning job-anomaly-detector HandlerThread & 3 detectors during cold start.
+        booleans[JOB_ANOMALY_DETECTORS_PROP] = false
+
         val resolver = runCatching { Unobfuscator.loadPropsResolveMethod(classLoader) }
             .onFailure {
                 logDebug("Props resolver not found, using fallback getters")
@@ -47,10 +51,13 @@ class PropsHook(classLoader: ClassLoader, preferences: SharedPreferences) :
         if (debug != null) return debug
 
         val feature = features.find(id, original) ?: return null
-        // Fix Bug in Settings Data Usage
-        if (id == ME_TAB_ENABLED_CODE
-            && ReflectionUtils.isCalledFromClass(WppCore.dataUsageActivityClass)
-        ) return null
+        // Fix Bug in Settings Data Usage without allocating a stack trace on unrelated screens
+        if (id == ME_TAB_ENABLED_CODE) {
+            val currentActivity = WppCore.getCurrentActivity()
+            if ((currentActivity == null || WppCore.dataUsageActivityClass.isInstance(currentActivity))
+                && ReflectionUtils.isCalledFromClass(WppCore.dataUsageActivityClass)
+            ) return null
+        }
         return feature
     }
 
@@ -85,6 +92,7 @@ class PropsHook(classLoader: ClassLoader, preferences: SharedPreferences) :
 
     companion object {
         private const val ME_TAB_ENABLED_CODE = 4023
+        private const val JOB_ANOMALY_DETECTORS_PROP = 1442
 
         /** Defaults set by the features of this module. */
         @JvmField

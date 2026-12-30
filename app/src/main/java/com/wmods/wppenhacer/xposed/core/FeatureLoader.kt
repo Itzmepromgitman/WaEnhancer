@@ -64,10 +64,12 @@ object FeatureLoader : YukiBaseHooker() {
      */
     @JvmStatic
     fun start(loader: ClassLoader, application: Application, sourceDir: String) {
-        val versionName = application.packageManager
-            .getPackageInfo(application.packageName, 0).versionName
+        val packageInfo = application.packageManager
+            .getPackageInfo(application.packageName, 0)
+        val versionName = packageInfo.versionName
+        val versionCode = packageInfo.longVersionCode
         try {
-            load(loader, application, sourceDir, versionName.orEmpty())
+            load(loader, application, sourceDir, versionName.orEmpty(), versionCode)
         } catch (e: Throwable) {
             YukiLog.log(e)
             errors.add(LoadError.from("MainFeatures[Critical]", versionName, e))
@@ -82,7 +84,8 @@ object FeatureLoader : YukiBaseHooker() {
         loader: ClassLoader,
         application: Application,
         sourceDir: String,
-        versionName: String
+        versionName: String,
+        versionCode: Long
     ) {
         check(Unobfuscator.initWithPath(sourceDir, loader)) { "Unobfuscator not initialized" }
         mApp = application
@@ -106,7 +109,7 @@ object FeatureLoader : YukiBaseHooker() {
         ModuleReceivers.register(application)
 
         val startTime = System.currentTimeMillis()
-        UnobfuscatorCache.init(application)
+        UnobfuscatorCache.init(application, versionCode)
         SharedPreferencesWrapper.hookInit(this, application.classLoader)
         ReflectionUtils.initCache(application)
 
@@ -114,7 +117,10 @@ object FeatureLoader : YukiBaseHooker() {
 
         initComponents(loader, pref)
         loadFeatures(loader, pref, versionName)
-        Utils.executor.execute { ModuleReceivers.sendEnabledBroadcast(application) }
+        Utils.executor.execute {
+            UnobfuscatorCache.getInstance().warmUpStrings()
+            ModuleReceivers.sendEnabledBroadcast(application)
+        }
 
         YukiLog.log("Loaded Hooks in ${System.currentTimeMillis() - startTime}ms")
     }
@@ -194,7 +200,7 @@ object FeatureLoader : YukiBaseHooker() {
             if (type != WppCore.ActivityChangeState.ChangeType.RESUMED) return@addListenerActivity
             PluginLoadingNotifier.dismissLeftover()
             askRestartIfNeeded(activity)
-            if (App.isOriginalPackage && pref.getBoolean("update_check", true)) {
+            if (App.isOriginalPackage && pref.getBoolean("update_check", false)) {
                 scheduleUpdateCheck(activity)
             }
         }
@@ -242,7 +248,7 @@ object FeatureLoader : YukiBaseHooker() {
         val executor = Executors.newFixedThreadPool(workerCount) { runnable ->
             Thread(runnable, "WAE-Hook-${threadIdx.incrementAndGet()}").apply {
                 isDaemon = true
-                priority = Thread.MAX_PRIORITY
+                priority = Thread.NORM_PRIORITY - 1
             }
         }
         val collectTimings = Feature.DEBUG

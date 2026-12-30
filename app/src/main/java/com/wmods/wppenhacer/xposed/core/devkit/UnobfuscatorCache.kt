@@ -12,7 +12,6 @@ import com.wmods.wppenhacer.xposed.core.datastore.UnobfuscatorCacheDataStore
 import com.wmods.wppenhacer.xposed.utils.ReflectionUtils
 import com.wmods.wppenhacer.xposed.utils.Utils
 import com.wmods.wppenhacer.xposed.utils.YukiLog
-import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -24,7 +23,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
-class UnobfuscatorCache private constructor(private val mApplication: Application) {
+class UnobfuscatorCache private constructor(
+    private val mApplication: Application,
+    private val hostVersionCode: Long
+) {
 
     private val cacheStore = UnobfuscatorCacheDataStore.getInstance(mApplication)
     private val reverseResourceMap = ConcurrentHashMap<String, String>()
@@ -37,7 +39,6 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     init {
         try {
             checkVersionAndResetIfNeeded()
-            initCacheStrings()
         } catch (e: Exception) {
             throw RuntimeException("Can't initialize UnobfuscatorCache: ${e.message}", e)
         }
@@ -51,32 +52,66 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     }
 
     private val METHOD_CODEC = object : CacheCodec<Method> {
-        override fun serialize(value: Method): String = methodToJson(value).toString()
+        override fun serialize(value: Method): String = buildString(96) {
+            append(COMPACT_PREFIX).append("m|")
+            appendMethodBody(value)
+        }
+
         override fun deserialize(raw: String, loader: ClassLoader): Method =
-            methodFromJson(loader, JSONObject(raw))
+            if (raw.startsWith(COMPACT_PREFIX)) {
+                methodFromCompact(loader, raw, COMPACT_PREFIX.length + 2)
+            } else {
+                methodFromJson(loader, JSONObject(raw))
+            }
     }
 
     private val FIELD_CODEC = object : CacheCodec<Field> {
-        override fun serialize(value: Field) = fieldToJson(value).toString()
+        override fun serialize(value: Field): String = buildString(64) {
+            append(COMPACT_PREFIX).append("f|")
+            appendFieldBody(value)
+        }
+
         override fun deserialize(raw: String, loader: ClassLoader): Field =
-            fieldFromJson(loader, JSONObject(raw))
+            if (raw.startsWith(COMPACT_PREFIX)) {
+                fieldFromCompact(loader, raw, COMPACT_PREFIX.length + 2)
+            } else {
+                fieldFromJson(loader, JSONObject(raw))
+            }
     }
 
     private val CLASS_CODEC = object : CacheCodec<Class<*>> {
-        override fun serialize(value: Class<*>) = JSONObject()
-            .put("schema", CACHE_SCHEMA_VERSION)
-            .put("kind", "class")
-            .put("name", value.name)
-            .toString()
+        override fun serialize(value: Class<*>): String =
+            COMPACT_PREFIX + "c|" + value.name
 
         override fun deserialize(raw: String, loader: ClassLoader): Class<*> =
-            ReflectionUtils.findClass(JSONObject(raw).getString("name"), loader)
+            if (raw.startsWith(COMPACT_PREFIX)) {
+                ReflectionUtils.findClass(raw.substring(COMPACT_PREFIX.length + 2), loader)
+            } else {
+                ReflectionUtils.findClass(JSONObject(raw).getString("name"), loader)
+            }
     }
 
     private val CONSTRUCTOR_CODEC = object : CacheCodec<Constructor<*>> {
-        override fun serialize(value: Constructor<*>): String = constructorToJson(value).toString()
+        override fun serialize(value: Constructor<*>): String = buildString(80) {
+            append(COMPACT_PREFIX).append("k|")
+            append(value.declaringClass.name).append('|')
+            appendClassNames(value.parameterTypes)
+        }
 
         override fun deserialize(raw: String, loader: ClassLoader): Constructor<*> {
+            if (raw.startsWith(COMPACT_PREFIX)) {
+                val sep = raw.indexOf('|', COMPACT_PREFIX.length + 2)
+                if (sep < 0) throw IllegalArgumentException("Malformed compact constructor entry")
+                val cls = ReflectionUtils.findClass(
+                    raw.substring(COMPACT_PREFIX.length + 2, sep),
+                    loader
+                )
+                val constructor = cls.getDeclaredConstructor(
+                    *readCompactParameterTypes(loader, raw, sep + 1)
+                )
+                constructor.isAccessible = true
+                return constructor
+            }
             val json = JSONObject(raw)
             val cls = ReflectionUtils.findClass(json.getString("declaringClass"), loader)
             val constructor = cls.getDeclaredConstructor(*readParameterTypes(loader, json))
@@ -88,9 +123,9 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     private val NUMBER_CODEC = object : CacheCodec<Number> {
         override fun serialize(value: Number) = "${value.javaClass.name}:$value"
         override fun deserialize(raw: String, loader: ClassLoader): Number {
-            val parts = raw.split(":", limit = 2)
-            val className = if (parts.size == 2) parts[0] else "java.lang.Integer"
-            val numberValue = if (parts.size == 2) parts[1] else raw
+            val sep = raw.indexOf(':')
+            val className = if (sep >= 0) raw.substring(0, sep) else "java.lang.Integer"
+            val numberValue = if (sep >= 0) raw.substring(sep + 1) else raw
             return when (className) {
                 "java.lang.Integer" -> numberValue.toInt()
                 "java.lang.Long" -> numberValue.toLong()
@@ -105,6 +140,21 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
 
     private val MAP_FIELD_CODEC = object : CacheCodec<HashMap<String, Field>> {
         override fun serialize(value: HashMap<String, Field>): String {
+            val safeCompact = value.keys.all { k ->
+                k.indexOf('\n') < 0 && k.indexOf('\t') < 0 && k.indexOf('|') < 0
+            }
+            if (safeCompact) {
+                return buildString(value.size * 64 + 8) {
+                    append(COMPACT_PREFIX).append("M|")
+                    var first = true
+                    for ((k, f) in value) {
+                        if (!first) append('\n')
+                        first = false
+                        append(k).append('\t')
+                        appendFieldBody(f)
+                    }
+                }
+            }
             val json = JSONObject()
                 .put("schema", CACHE_SCHEMA_VERSION)
                 .put("kind", "field-map")
@@ -122,6 +172,26 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
 
         override fun deserialize(raw: String, loader: ClassLoader): HashMap<String, Field> {
             val map = HashMap<String, Field>()
+            if (raw.startsWith(COMPACT_PREFIX)) {
+                val start = COMPACT_PREFIX.length + 2
+                if (start >= raw.length) return map
+                var lineStart = start
+                while (lineStart <= raw.length) {
+                    val lineEnd = raw.indexOf('\n', lineStart).let { if (it < 0) raw.length else it }
+                    val tab = raw.indexOf('\t', lineStart)
+                    if (tab in lineStart until lineEnd) {
+                        val mapKey = raw.substring(lineStart, tab)
+                        try {
+                            map[mapKey] = fieldFromCompact(loader, raw, tab + 1, lineEnd)
+                        } catch (e: Exception) {
+                            YukiLog.log(e)
+                        }
+                    }
+                    if (lineEnd == raw.length) break
+                    lineStart = lineEnd + 1
+                }
+                return map
+            }
             try {
                 val json = JSONObject(raw).getJSONObject("items")
                 val keys = json.keys()
@@ -142,30 +212,120 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
 
     private inline fun <reified T> arrayCodec(elementCodec: CacheCodec<T>): CacheCodec<Array<T>> {
         return object : CacheCodec<Array<T>> {
-            override fun serialize(value: Array<T>): String {
-                val items = JSONArray()
-                value.forEach { items.put(elementCodec.serialize(it)) }
-                return JSONObject()
-                    .put("schema", CACHE_SCHEMA_VERSION)
-                    .put("kind", "array")
-                    .put("items", items)
-                    .toString()
+            override fun serialize(value: Array<T>): String = buildString(value.size * 72 + 12) {
+                append(COMPACT_PREFIX).append("a|")
+                append(value.size)
+                for (item in value) {
+                    append('\n').append(elementCodec.serialize(item))
+                }
             }
 
             override fun deserialize(raw: String, loader: ClassLoader): Array<T> {
+                if (raw.startsWith(COMPACT_PREFIX)) {
+                    val countStart = COMPACT_PREFIX.length + 2
+                    val firstNl = raw.indexOf('\n', countStart)
+                    if (firstNl < 0) {
+                        val count = raw.substring(countStart).toInt()
+                        if (count == 0) return emptyArray()
+                        throw IllegalArgumentException("Malformed compact array entry")
+                    }
+                    val count = raw.substring(countStart, firstNl).toInt()
+                    var pos = firstNl + 1
+                    return Array(count) {
+                        val nextNl = raw.indexOf('\n', pos).let { if (it < 0) raw.length else it }
+                        val elem = raw.substring(pos, nextNl)
+                        pos = nextNl + 1
+                        elementCodec.deserialize(elem, loader)
+                    }
+                }
                 val items = JSONObject(raw).getJSONArray("items")
                 return Array(items.length()) { elementCodec.deserialize(items.getString(it), loader) }
             }
         }
     }
 
-    private fun methodToJson(method: Method): JSONObject = JSONObject()
-        .put("schema", CACHE_SCHEMA_VERSION)
-        .put("kind", "method")
-        .put("declaringClass", method.declaringClass.name)
-        .put("name", method.name)
-        .put("parameterTypes", classNamesToJson(method.parameterTypes))
-        .put("returnType", method.returnType.name)
+    private fun StringBuilder.appendMethodBody(method: Method) {
+        append(method.declaringClass.name).append('|')
+        append(method.name).append('|')
+        append(method.returnType.name).append('|')
+        appendClassNames(method.parameterTypes)
+    }
+
+    private fun StringBuilder.appendFieldBody(field: Field) {
+        append(field.declaringClass.name).append('|')
+        append(field.name).append('|')
+        append(field.type.name)
+    }
+
+    private fun StringBuilder.appendClassNames(classes: Array<Class<*>>) {
+        for (i in classes.indices) {
+            if (i > 0) append(',')
+            append(classes[i].name)
+        }
+    }
+
+    private fun methodFromCompact(loader: ClassLoader, raw: String, start: Int): Method {
+        val s1 = raw.indexOf('|', start)
+        val s2 = if (s1 >= 0) raw.indexOf('|', s1 + 1) else -1
+        val s3 = if (s2 >= 0) raw.indexOf('|', s2 + 1) else -1
+        if (s1 < 0 || s2 < 0 || s3 < 0) {
+            throw IllegalArgumentException("Malformed compact method entry")
+        }
+        val cls = ReflectionUtils.findClass(raw.substring(start, s1), loader)
+        val methodName = raw.substring(s1 + 1, s2)
+        val expected = raw.substring(s2 + 1, s3)
+        val method = cls.getDeclaredMethod(methodName, *readCompactParameterTypes(loader, raw, s3 + 1))
+        if (expected.isNotEmpty() && method.returnType.name != expected) {
+            throw NoSuchMethodException("Return type mismatch: ${method.returnType.name} != $expected")
+        }
+        method.isAccessible = true
+        return method
+    }
+
+    private fun fieldFromCompact(
+        loader: ClassLoader,
+        raw: String,
+        start: Int,
+        end: Int = raw.length
+    ): Field {
+        val s1 = raw.indexOf('|', start)
+        val s2 = if (s1 in start until end) raw.indexOf('|', s1 + 1) else -1
+        if (s1 < 0 || s2 < 0 || s2 >= end) {
+            throw IllegalArgumentException("Malformed compact field entry")
+        }
+        val cls = ReflectionUtils.findClass(raw.substring(start, s1), loader)
+        val fieldName = raw.substring(s1 + 1, s2)
+        val expected = raw.substring(s2 + 1, end)
+        val field = cls.getDeclaredField(fieldName)
+        if (expected.isNotEmpty() && field.type.name != expected) {
+            throw NoSuchFieldException("Field type mismatch: ${field.type.name} != $expected")
+        }
+        field.isAccessible = true
+        return field
+    }
+
+    private fun readCompactParameterTypes(
+        loader: ClassLoader,
+        raw: String,
+        start: Int
+    ): Array<Class<*>> {
+        if (start >= raw.length) return emptyArray()
+        var count = 1
+        var idx = start
+        while (true) {
+            val comma = raw.indexOf(',', idx)
+            if (comma < 0) break
+            count++
+            idx = comma + 1
+        }
+        var pos = start
+        return Array(count) {
+            val comma = raw.indexOf(',', pos).let { if (it < 0) raw.length else it }
+            val typeName = raw.substring(pos, comma)
+            pos = comma + 1
+            ReflectionUtils.findClass(typeName, loader)
+        }
+    }
 
     private fun methodFromJson(loader: ClassLoader, json: JSONObject): Method {
         val cls = ReflectionUtils.findClass(json.getString("declaringClass"), loader)
@@ -197,18 +357,6 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
         return field
     }
 
-    private fun constructorToJson(constructor: Constructor<*>): JSONObject = JSONObject()
-        .put("schema", CACHE_SCHEMA_VERSION)
-        .put("kind", "constructor")
-        .put("declaringClass", constructor.declaringClass.name)
-        .put("parameterTypes", classNamesToJson(constructor.parameterTypes))
-
-    private fun classNamesToJson(classes: Array<Class<*>>): JSONArray {
-        val json = JSONArray()
-        classes.forEach { json.put(it.name) }
-        return json
-    }
-
     private fun readParameterTypes(loader: ClassLoader, json: JSONObject): Array<Class<*>> {
         val params = json.getJSONArray("parameterTypes")
         return Array(params.length()) { ReflectionUtils.findClass(params.getString(it), loader) }
@@ -222,8 +370,9 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
 
     private fun checkVersionAndResetIfNeeded() {
         val version = cacheStore.getLong(NAMESPACE_HOOKS, "version", 0)
-        val currentVersion =
+        val currentVersion = if (hostVersionCode > 0L) hostVersionCode else {
             mApplication.packageManager.getPackageInfo(mApplication.packageName, 0).longVersionCode
+        }
         val savedUpdateTime = cacheStore.getLong(NAMESPACE_HOOKS, "updateTime", 0)
         val savedVersionName = cacheStore.getString(NAMESPACE_HOOKS, "wae_version_name", "")
         val versionName = BuildConfig.VERSION_NAME
@@ -316,7 +465,11 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     private fun <T : Any> readCached(key: String, loader: ClassLoader, codec: CacheCodec<T>): T? {
         val cached = cacheStore.getString(NAMESPACE_HOOKS, key, null) ?: return null
         return try {
-            codec.deserialize(cached, loader)
+            val value = codec.deserialize(cached, loader)
+            if (cached.startsWith("{")) {
+                cacheStore.putString(NAMESPACE_HOOKS, key, codec.serialize(value))
+            }
+            value
         } catch (e: Throwable) {
             YukiLog.log("Invalid cache for $key, resolving again")
             YukiLog.log(e)
@@ -328,28 +481,52 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     // ==================== Public Getters ====================
 
     fun getMethod(loader: ClassLoader, functionCall: FunctionCall<Method>): Method =
-        resolve(getKeyName(), loader, functionCall, METHOD_CODEC) {
+        getMethod(loader, getKeyName(), functionCall)
+
+    fun getMethod(loader: ClassLoader, key: String, functionCall: FunctionCall<Method>): Method =
+        resolve(key, loader, functionCall, METHOD_CODEC) {
             NoSuchMethodException("Method is null")
         }
 
     fun getMethodOrNull(loader: ClassLoader, functionCall: FunctionCall<Method>): Method? =
-        resolveOrNull(getKeyName(), loader, functionCall, METHOD_CODEC)
+        getMethodOrNull(loader, getKeyName(), functionCall)
+
+    fun getMethodOrNull(
+        loader: ClassLoader,
+        key: String,
+        functionCall: FunctionCall<Method>
+    ): Method? = resolveOrNull(key, loader, functionCall, METHOD_CODEC)
 
     fun getMethods(loader: ClassLoader, functionCall: FunctionCall<Array<Method>>): Array<Method> =
-        resolve(getKeyName(), loader, functionCall, METHODS_CODEC) {
-            NoSuchMethodException("Methods is null")
-        }
+        getMethods(loader, getKeyName(), functionCall)
+
+    fun getMethods(
+        loader: ClassLoader,
+        key: String,
+        functionCall: FunctionCall<Array<Method>>
+    ): Array<Method> = resolve(key, loader, functionCall, METHODS_CODEC) {
+        NoSuchMethodException("Methods is null")
+    }
 
     fun getField(loader: ClassLoader, functionCall: FunctionCall<Field>): Field =
-        resolve(getKeyName(), loader, functionCall, FIELD_CODEC) {
+        getField(loader, getKeyName(), functionCall)
+
+    fun getField(loader: ClassLoader, key: String, functionCall: FunctionCall<Field>): Field =
+        resolve(key, loader, functionCall, FIELD_CODEC) {
             NoSuchFieldException("Field is null")
         }
 
     @Suppress("unused")
     fun getFields(loader: ClassLoader, functionCall: FunctionCall<Array<Field>>): Array<Field> =
-        resolve(getKeyName(), loader, functionCall, FIELDS_CODEC) {
-            NoSuchFieldException("Fields is null")
-        }
+        getFields(loader, getKeyName(), functionCall)
+
+    fun getFields(
+        loader: ClassLoader,
+        key: String,
+        functionCall: FunctionCall<Array<Field>>
+    ): Array<Field> = resolve(key, loader, functionCall, FIELDS_CODEC) {
+        NoSuchFieldException("Fields is null")
+    }
 
     fun getClass(loader: ClassLoader, functionCall: FunctionCall<Class<*>>): Class<*> =
         getClass(loader, getKeyName(), functionCall)
@@ -365,19 +542,34 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     fun getClasses(
         loader: ClassLoader,
         functionCall: FunctionCall<Array<Class<*>>>
-    ): Array<Class<*>> = resolve(getKeyName(), loader, functionCall, CLASSES_CODEC) {
+    ): Array<Class<*>> = getClasses(loader, getKeyName(), functionCall)
+
+    fun getClasses(
+        loader: ClassLoader,
+        key: String,
+        functionCall: FunctionCall<Array<Class<*>>>
+    ): Array<Class<*>> = resolve(key, loader, functionCall, CLASSES_CODEC) {
         ClassNotFoundException("Classes is null")
     }
 
     fun getConstructor(
         loader: ClassLoader,
         functionCall: FunctionCall<Constructor<*>>
-    ): Constructor<*> = resolve(getKeyName(), loader, functionCall, CONSTRUCTOR_CODEC) {
+    ): Constructor<*> = getConstructor(loader, getKeyName(), functionCall)
+
+    fun getConstructor(
+        loader: ClassLoader,
+        key: String,
+        functionCall: FunctionCall<Constructor<*>>
+    ): Constructor<*> = resolve(key, loader, functionCall, CONSTRUCTOR_CODEC) {
         Exception("Constructor is null")
     }
 
     fun getNumber(loader: ClassLoader, functionCall: FunctionCall<Number>): Number =
-        resolve(getKeyName(), loader, functionCall, NUMBER_CODEC) { Exception("Number is null") }
+        getNumber(loader, getKeyName(), functionCall)
+
+    fun getNumber(loader: ClassLoader, key: String, functionCall: FunctionCall<Number>): Number =
+        resolve(key, loader, functionCall, NUMBER_CODEC) { Exception("Number is null") }
 
     fun getMapField(
         loader: ClassLoader,
@@ -391,7 +583,7 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
     ): HashMap<String, Field> =
         resolve(key, loader, functionCall, MAP_FIELD_CODEC) { Exception("HashMap is null") }
 
-    // The key is the name of the Unobfuscator method that requested the value.
+    // Legacy fallback for callers that do not supply an explicit cache key.
     private fun getKeyName(): String =
         Thread.currentThread().stackTrace
             .firstOrNull { it.className == Unobfuscator::class.java.name }
@@ -406,7 +598,7 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
 
     // ==================== Strings ====================
 
-    private fun initCacheStrings() {
+    fun warmUpStrings() {
         listOf(
             "mystatus",
             "online",
@@ -572,6 +764,7 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
         private const val NAMESPACE_STRINGS = UnobfuscatorCacheDataStore.NAMESPACE_STRINGS
         private const val NAMESPACE_REFLECTION = UnobfuscatorCacheDataStore.NAMESPACE_REFLECTION
         private const val CACHE_SCHEMA_VERSION = 3
+        private const val COMPACT_PREFIX = "v4|"
         private const val NULL_SENTINEL = "__NULL__"
         private const val REVERSE_MAP_FILE_NAME = "wae_reverse_strings.json"
         private val WHITESPACE_REGEX = Regex("\\s")
@@ -580,11 +773,12 @@ class UnobfuscatorCache private constructor(private val mApplication: Applicatio
         private var mInstance: UnobfuscatorCache? = null
 
         @JvmStatic
-        fun init(mApp: Application) {
+        @JvmOverloads
+        fun init(mApp: Application, hostVersionCode: Long = -1L) {
             if (mInstance == null) {
                 synchronized(this) {
                     if (mInstance == null) {
-                        mInstance = UnobfuscatorCache(mApp)
+                        mInstance = UnobfuscatorCache(mApp, hostVersionCode)
                     }
                 }
             }

@@ -17,13 +17,28 @@ import com.highcapable.yukihookapi.hook.factory.injectModuleResources
 import com.highcapable.yukihookapi.hook.log.YLog
 import com.wmods.wppenhacer.BuildConfig
 import java.io.File
+import java.lang.reflect.Method
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Collections
+import java.util.WeakHashMap
 
 class GlobalResourceHooker : YukiBaseHooker() {
 
     companion object {
         private const val COPIED_APK_NAME = "wae_module.apk"
+
+        @Volatile
+        private var addAssetPathResolved = false
+
+        @Volatile
+        private var addAssetPathMethod: Method? = null
+
+        @Volatile
+        private var resourcesImplGetAssetsMethod: Method? = null
+
+        private val injectedAssets: MutableSet<AssetManager> =
+            Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap()))
     }
 
     private val injectedModulePath: String? by lazy { copyModuleApkToHostFilesDir() }
@@ -76,59 +91,71 @@ class GlobalResourceHooker : YukiBaseHooker() {
         return "${file.length()}:${file.lastModified()}"
     }
 
+    private fun resolveAddAssetPath(assetManager: AssetManager): Method? {
+        if (addAssetPathResolved) return addAssetPathMethod
+        synchronized(Companion) {
+            if (addAssetPathResolved) return addAssetPathMethod
+            addAssetPathMethod = runCatching {
+                assetManager.asResolver()
+                    .processor(AndroidHiddenApiBypassResolver())
+                    .optional(silent = true)
+                    .firstMethodOrNull {
+                        name = "addAssetPath"
+                        parameters(String::class)
+                    }?.self?.apply { isAccessible = true }
+            }.getOrNull()
+            addAssetPathResolved = true
+            return addAssetPathMethod
+        }
+    }
+
     @SuppressLint("DiscouragedPrivateApi")
     private fun injectIntoAssetManager(assetManager: AssetManager) {
         if (!YukiHook.Status.isHostEnvironment) {
             YLog.error("You can only inject module resources in Xposed Environment")
             return
         }
+        if (!injectedAssets.add(assetManager)) return
 
-        val pathToInject = injectedModulePath ?: currentModulePath() ?: return
+        val pathToInject = injectedModulePath ?: currentModulePath() ?: run {
+            injectedAssets.remove(assetManager)
+            return
+        }
 
+        val method = resolveAddAssetPath(assetManager) ?: return
         runCatching {
-            assetManager.asResolver()
-                .processor(AndroidHiddenApiBypassResolver())
-                .optional(silent = true)
-                .firstMethodOrNull {
-                    name = "addAssetPath"
-                    parameters(String::class)
-                }?.invoke(pathToInject)
+            method.invoke(assetManager, pathToInject)
         }.onFailure {
+            injectedAssets.remove(assetManager)
             YLog.error("Failed to inject module resources into [$assetManager]", it)
         }
     }
 
-    private fun assetsOf(resourcesImplClass: Class<*>, resourcesImpl: Any): AssetManager? =
-        runCatching {
+    private fun assetsOf(resourcesImplClass: Class<*>, resourcesImpl: Any): AssetManager? {
+        val method = resourcesImplGetAssetsMethod ?: runCatching {
             resourcesImplClass.getDeclaredMethod("getAssets").apply { isAccessible = true }
-                .invoke(resourcesImpl) as? AssetManager
-        }.getOrNull()
+                .also { resourcesImplGetAssetsMethod = it }
+        }.getOrNull() ?: return null
+        return runCatching { method.invoke(resourcesImpl) as? AssetManager }.getOrNull()
+    }
 
     override fun onHook() {
         val resourcesImplClass = "android.content.res.ResourcesImpl".toClass()
         resourcesImplClass.resolve().constructor {}.hookAll {
             after {
-                val assetManager = args.firstOrNull { it is AssetManager } as? AssetManager
-                    ?: assetsOf(resourcesImplClass, instance)
-                if (assetManager != null) {
-                    injectIntoAssetManager(assetManager)
-                } else {
-                    YLog.error("AssetManager not found in ResourcesImpl arguments")
-                }
-            }
-        }
-
-        "android.content.res.Resources".toClass().resolve().constructor {}.hookAll {
-            after {
                 var assetManager: AssetManager? = null
-                for (arg in args) {
+                for (i in args.indices) {
+                    val arg = args[i]
                     if (arg is AssetManager) {
                         assetManager = arg
                         break
                     }
                 }
-                if (assetManager != null) {
-                    injectIntoAssetManager(assetManager)
+                val resolved = assetManager ?: assetsOf(resourcesImplClass, instance)
+                if (resolved != null) {
+                    injectIntoAssetManager(resolved)
+                } else {
+                    YLog.error("AssetManager not found in ResourcesImpl arguments")
                 }
             }
         }

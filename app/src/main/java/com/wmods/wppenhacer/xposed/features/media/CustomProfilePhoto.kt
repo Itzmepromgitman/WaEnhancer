@@ -797,7 +797,13 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
     }
 
     private fun sanitizeKey(jidKey: String): String {
-        return SAFE_NAME_REGEX.replace(jidKey, "_")
+        for (i in 0 until jidKey.length) {
+            val c = jidKey[i]
+            val safe = (c in 'a'..'z') || (c in 'A'..'Z') || (c in '0'..'9') ||
+                c == '_' || c == '@' || c == '.' || c == '-'
+            if (!safe) return SAFE_NAME_REGEX.replace(jidKey, "_")
+        }
+        return jidKey
     }
 
     private fun getPhotoDir(): File {

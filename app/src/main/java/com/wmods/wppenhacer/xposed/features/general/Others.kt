@@ -698,16 +698,16 @@ class Others(loader: ClassLoader, preferences: SharedPreferences) : Feature(load
 
 
     private fun filterItems(filterItems: String) {
-        val idsFilter: Set<Int> by lazy {
-            filterItems.split("\n").map {
-                Utils.getID(it.trim(), "id")
-            }.filter {
-                it > 0
-            }.toSet()
-        }
+        val idsFilter = filterItems.split("\n")
+            .mapNotNull { name -> Utils.getID(name.trim(), "id").takeIf { it > 0 } }
+            .distinct()
+            .sorted()
+            .toIntArray()
+        if (idsFilter.isEmpty()) return
+
         ViewHookDispatcher.onAttachedToWindow(this) { view ->
             val id = view.id
-            if (id > 0 && idsFilter.contains(id) && view.isVisible) {
+            if (id > 0 && java.util.Arrays.binarySearch(idsFilter, id) >= 0 && view.isVisible) {
                 view.visibility = View.GONE
             }
         }
@@ -716,7 +716,7 @@ class Others(loader: ClassLoader, preferences: SharedPreferences) : Feature(load
         ViewHookDispatcher.onSetFlags(this) { view, flags, mask ->
             if ((mask and visibilityMask) == 0) return@onSetFlags flags
             val id = view.id
-            if (id <= 0 || !idsFilter.contains(id)) return@onSetFlags flags
+            if (id <= 0 || java.util.Arrays.binarySearch(idsFilter, id) < 0) return@onSetFlags flags
             (flags and visibilityMask.inv()) or View.GONE
         }
     }

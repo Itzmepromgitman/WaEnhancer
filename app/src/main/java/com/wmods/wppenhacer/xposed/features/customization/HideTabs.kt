@@ -26,6 +26,7 @@ class HideTabs(loader: ClassLoader, preferences: SharedPreferences) : Feature(lo
         if (hidetabs.isNullOrEmpty()) return
 
         val hideTabsList = hidetabs.map { it.toInt() }
+        val hideTabsSet = hideTabsList.toHashSet()
 
         val onCreateTabList = Unobfuscator.loadTabListMethod(classLoader)
         logDebug(Unobfuscator.getMethodDescriptor(onCreateTabList))
@@ -47,7 +48,7 @@ class HideTabs(loader: ClassLoader, preferences: SharedPreferences) : Feature(lo
             after {
                 val menuItem = result as MenuItem
                 val menuItemId = menuItem.itemId
-                if (hideTabsList.contains(menuItemId)) {
+                if (hideTabsSet.contains(menuItemId)) {
                     menuItem.isVisible = false
                 }
             }
@@ -56,20 +57,48 @@ class HideTabs(loader: ClassLoader, preferences: SharedPreferences) : Feature(lo
         val loadTabFrameClass = Unobfuscator.loadTabFrameClass(classLoader)
         logDebug(loadTabFrameClass)
 
-        ViewHookDispatcher.onFrameLayoutMeasured(this) { rootView ->
-            if (!loadTabFrameClass.isInstance(rootView)) return@onFrameLayoutMeasured
-            if (SeparateGroup.tabs.isNotEmpty()) {
-                val arr = ArrayList(SeparateGroup.tabs)
-                arr.removeAll(hideTabsList.toSet())
-                if (arr.size == 1) {
+        val applyHiddenTabs: (View) -> Unit = { rootView ->
+            val allTabs = SeparateGroup.tabs
+            if (allTabs.isNotEmpty()) {
+                var visibleCount = 0
+                for (i in allTabs.indices) {
+                    if (!hideTabsSet.contains(allTabs[i])) visibleCount++
+                }
+                if (visibleCount == 1) {
                     rootView.visibility = View.GONE
                 }
             }
-            for (item in hideTabsList) {
-                val view = rootView.findViewById<View>(item)
-                if (view != null) {
+            for (i in hideTabsList.indices) {
+                val view = rootView.findViewById<View>(hideTabsList[i])
+                if (view != null && view.visibility != View.GONE) {
                     view.visibility = View.GONE
                 }
+            }
+        }
+
+        val directMeasure = loadTabFrameClass.resolve().optional(silent = true).firstMethodOrNull {
+            name = "onMeasure"
+            parameters(Int::class, Int::class)
+            superclass()
+        }?.takeIf {
+            val owner = it.self.declaringClass
+            owner != android.widget.FrameLayout::class.java &&
+                owner != android.view.ViewGroup::class.java &&
+                owner != View::class.java
+        }
+        if (directMeasure != null) {
+            directMeasure.hook {
+                after {
+                    val rootView = instance as? View ?: return@after
+                    if (loadTabFrameClass.isInstance(rootView)) {
+                        applyHiddenTabs(rootView)
+                    }
+                }
+            }
+        } else {
+            ViewHookDispatcher.onFrameLayoutMeasured(this) { rootView ->
+                if (!loadTabFrameClass.isInstance(rootView)) return@onFrameLayoutMeasured
+                applyHiddenTabs(rootView)
             }
         }
 

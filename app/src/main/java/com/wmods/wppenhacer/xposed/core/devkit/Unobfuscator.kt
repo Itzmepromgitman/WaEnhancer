@@ -213,19 +213,17 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFreezeSeenMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
-            UnobfuscatorCache.getInstance().getMethod(classLoader) {
-                findFirstMethodUsingStrings(
-                    classLoader,
-                    StringMatchType.Contains,
-                    "presencestatemanager/setAvailable/new-state"
-                )
-            }
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadFreezeSeenMethod") {
+            findFirstMethodUsingStrings(
+                classLoader,
+                StringMatchType.Contains,
+                "presencestatemanager/setAvailable/new-state"
+            )
         }
     }
 
     fun loadGhostModeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadGhostModeMethod") {
             val method = findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -242,7 +240,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSharedMessageProcessorHandlePlaintextMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadSharedMessageProcessorHandlePlaintextMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -255,7 +253,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadReceiptMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadReceiptMethod") {
             val classDeviceJid =
                 findFirstClassUsingName(classLoader, StringMatchType.EndsWith, "jid.DeviceJid")
             val classProtocolTreeNode = findFirstClassUsingStrings(
@@ -289,7 +287,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadReceiptMessageInfoClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadReceiptMessageInfoClass") {
             val methodData = bridge.findMethod {
                 matcher {
                     addUsingString("ReadReceiptUtils/buildReadReceiptHandler malformed")
@@ -307,7 +305,7 @@ object Unobfuscator {
     }
 
     fun loadForwardTagMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadForwardTagMethod") {
             val messageInfoClass = loadFMessageClass(classLoader)
             bridge.findMethod {
                 matcher {
@@ -325,7 +323,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBroadcastTagField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadBroadcastTagField") {
             val fmessage = loadFMessageClass(classLoader)
             val clazzData = bridge.findClass {
                 matcher {
@@ -378,7 +376,7 @@ object Unobfuscator {
     }
 
     fun loadForwardClassMethod(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadForwardClassMethod") {
             bridge.findClass {
                 matcher {
                     anyOf {
@@ -398,7 +396,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadHideViewSendReadJob(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadHideViewSendReadJob") {
             val classData = bridge.getClassData(
                 findFirstClassUsingName(
                     classLoader,
@@ -426,7 +424,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFMessageClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadFMessageClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -439,7 +437,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTabListMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTabListMethod") {
             val result = bridge.findMethod {
                 matcher {
                     addUsingNumber(200)
@@ -454,7 +452,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetTabMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadGetTabMethod") {
             findFirstMethodUsingStringsFilter(
                 classLoader,
                 "X.",
@@ -468,7 +466,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTabFragmentMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTabFragmentMethod") {
             val clsFrag = ReflectionUtils.findClass(
                 "com.whatsapp.conversationslist.ConversationsFragment",
                 classLoader
@@ -495,7 +493,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTabNameMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTabNameMethod") {
             val adapterClass = bridge.findClass {
                 matcher {
                     usingStrings("TabsPagerAdapter/getItem position=")
@@ -542,7 +540,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFabMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadFabMethod") {
             val classData =
                 bridge.getClassData("com.whatsapp.conversationslist.ConversationsFragment")
             Objects.requireNonNull(classData)
@@ -563,7 +561,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadIconTabMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadIconTabMethod") {
             val id1 = Utils.getID("home_tab_communities_selector", "drawable")
             val id2 = Utils.getID("home_tab_calls_selector", "drawable")
             val id3 = Utils.getID("home_tab_chats_selector", "drawable")
@@ -582,7 +580,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadUnreadChatsSetMethod(classLoader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader, "loadUnreadChatsSetMethod") {
             bridge.findMethod {
                 matcher {
                     paramCount = 0
@@ -599,7 +597,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadEnableCountTabMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadEnableCountTabMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -612,7 +610,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadEnableCountTabBadgeWrapper(classLoader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(classLoader) {
+        return UnobfuscatorCache.getInstance().getConstructor(classLoader, "loadEnableCountTabBadgeWrapper") {
             val countMethod = loadEnableCountTabMethod(classLoader)
             val indiceClass = countMethod.parameterTypes[1]
             val result = bridge.findClass {
@@ -634,7 +632,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadEnableCountTabBadgeItem(classLoader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(classLoader) {
+        return UnobfuscatorCache.getInstance().getConstructor(classLoader, "loadEnableCountTabBadgeItem") {
             val countTabConstructor1 = loadEnableCountTabBadgeWrapper(classLoader)
             val indiceClass = countTabConstructor1.parameterTypes[0]
             val result = bridge.findClass {
@@ -654,7 +652,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadEnableCountTabEmptyBadgeClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadEnableCountTabEmptyBadgeClass") {
             val countMethod = loadEnableCountTabMethod(classLoader)
             val indiceClass = countMethod.parameterTypes[1]
             val result = bridge.findClass {
@@ -673,7 +671,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTimeToSecondsMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTimeToSecondsMethod") {
             bridge.findMethod {
                 matcher {
                     usingNumbers(223, 224)
@@ -704,7 +702,7 @@ object Unobfuscator {
     @JvmStatic
     fun loadCallingIncomingPushMethod(classLoader: ClassLoader): Method? {
         return runCatching {
-            UnobfuscatorCache.getInstance().getMethod(classLoader) {
+            UnobfuscatorCache.getInstance().getMethod(classLoader, "loadCallingIncomingPushMethod") {
                 findFirstMethodUsingStrings(
                     classLoader,
                     StringMatchType.Equals,
@@ -717,7 +715,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadBubbleRelativeLayoutClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadBubbleRelativeLayoutClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -729,7 +727,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadConversationAdapterGetViewMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadConversationAdapterGetViewMethod") {
             bridge.findMethod {
                 matcher {
                     name = "getView"
@@ -747,7 +745,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadRefreshConversationMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadRefreshConversationMethod") {
             bridge.findMethod {
                 matcher {
                     usingStrings("conversation/refresh:")
@@ -757,14 +755,14 @@ object Unobfuscator {
     }
 
     fun loadDndModeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadDndModeMethod") {
             findFirstMethodUsingStrings(classLoader, StringMatchType.Equals, "MessageHandler/start")
                 ?: throw Exception("DndMode method not found")
         }
     }
 
     fun loadProcessVideoQualityClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadProcessVideoQualityClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.StartsWith,
@@ -777,7 +775,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMenuManagerClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadMenuManagerClass") {
             val methods = findAllMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -793,7 +791,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMenuStatusMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadMenuStatusMethod") {
             val id = Utils.getID("menuitem_conversations_message_contact", "id")
             val methods = bridge.findMethod {
                 matcher {
@@ -808,7 +806,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadViewOnceMethod(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadViewOnceMethod") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingString("INSERT_VIEW_ONCE_SQL", StringMatchType.Contains)
@@ -844,7 +842,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadViewOnceDownloadMenuMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadViewOnceDownloadMenuMethod") {
             val id1 = Utils.getID("ic_viewonce", "drawable")
             val setShowAsAction = MenuItem::class.java.getDeclaredMethod(
                 "setShowAsAction",
@@ -870,7 +868,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMaterialShapeDrawableClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadMaterialShapeDrawableClass") {
             findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -883,7 +881,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadPropsBooleanMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadPropsBooleanMethod") {
             findFirstMethodUsingStrings(loader, StringMatchType.Contains, "Unknown BooleanField")
                 ?: throw Exception("Props method not found")
         }
@@ -892,14 +890,14 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadPropsIntegerMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadPropsIntegerMethod") {
             findFirstMethodUsingStrings(loader, StringMatchType.Contains, "Unknown IntField")
                 ?: throw Exception("Props method not found")
         }
     }
 
     fun loadPropsResolveMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadPropsResolveMethod") {
             val propsClass = loadPropsBooleanMethod(loader).declaringClass
             val candidates = propsClass.declaredMethods.filter {
                 val types = it.parameterTypes
@@ -931,7 +929,7 @@ object Unobfuscator {
 
     @Throws(Exception::class)
     fun loadVideoUploadParamsClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadVideoUploadParamsClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Equals,
@@ -943,7 +941,7 @@ object Unobfuscator {
 
     @Throws(Exception::class)
     fun loadVideoUploadParamsFields(classLoader: ClassLoader): HashMap<String, Field> {
-        return UnobfuscatorCache.getInstance().getMapField(classLoader) {
+        return UnobfuscatorCache.getInstance().getMapField(classLoader, "loadVideoUploadParamsFields") {
             val clazz = loadVideoUploadParamsClass(classLoader)
             val methodData = bridge.getMethodData(clazz.getDeclaredMethod("toString"))
             val usingFields = methodData?.usingFields ?: emptyList()
@@ -968,7 +966,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadStatusItemTimestampMethod(loader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethodOrNull(loader) {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(loader, "loadStatusItemTimestampMethod") {
             val statusItemClass = runCatching { loadUnknownStatusPlaybackMethod(loader) }
                 .getOrNull()?.parameterTypes?.firstOrNull() ?: return@getMethodOrNull null
             val isStatusExpired = bridge.findMethod {
@@ -991,7 +989,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadSelectedThemeSchemeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadSelectedThemeSchemeMethod") {
             val readers = bridge.findMethod {
                 matcher {
                     usingEqStrings("selected_scheme_id")
@@ -1017,7 +1015,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadDefaultThemeSchemeField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadDefaultThemeSchemeField") {
             val method = loadSelectedThemeSchemeMethod(classLoader)
             val methodData = bridge.getMethodData(DexSignUtil.getMethodDescriptor(method))
                 ?: throw NoSuchFieldException("Selected theme scheme method data not found")
@@ -1041,7 +1039,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadHomeConversationFragmentMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadHomeConversationFragmentMethod") {
             bridge.findMethod {
                 matcher {
                     usingStrings("com.whatsapp.home.ui.HomeActivity.ConversationFragment")
@@ -1059,7 +1057,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadConversationDelegateClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadConversationDelegateClass") {
             findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1071,7 +1069,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadHomeConversationDelegateFields(loader: ClassLoader): Array<Field> {
-        return UnobfuscatorCache.getInstance().getFields(loader) {
+        return UnobfuscatorCache.getInstance().getFields(loader, "loadHomeConversationDelegateFields") {
             val chatClass = loadConversationDelegateClass(loader)
             val fragmentClass = loadHomeConversationFragmentMethod(loader).returnType
 
@@ -1101,7 +1099,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadUserJidConversationDelegate(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadUserJidConversationDelegate") {
             val chatClass = loadConversationDelegateClass(loader)
             val jidClass = findFirstClassUsingName(loader, StringMatchType.EndsWith, "jid.Jid")
             ReflectionUtils.getFieldByExtendType(chatClass, jidClass)
@@ -1112,7 +1110,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadNoneIncomingAckClass(loader: ClassLoader, ackType: Class<*>): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadNoneIncomingAckClass") {
             bridge.findClass {
                 matcher {
                     addInterface(ackType.name)
@@ -1133,7 +1131,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAntiRevokeMessageMethod(loader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadAntiRevokeMessageMethod") {
             for (s in listOf("msgstore/edit/revoke", "msgstore/revoking/")) {
                 val method = findFirstMethodUsingStrings(loader, StringMatchType.Contains, s)
                 if (method != null) return@getMethod method
@@ -1145,7 +1143,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMessageKeyField(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadMessageKeyField") {
             val classList = bridge.findClass {
                 matcher {
                     fieldCount(3)
@@ -1170,7 +1168,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadConversationRowClass(loader: ClassLoader): Class<*>? {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadConversationRowClass") {
             val clazz = findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1196,7 +1194,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadUnknownStatusPlaybackMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadUnknownStatusPlaybackMethod") {
             val statusPlaybackClass = ReflectionUtils.findClass(
                 "com.whatsapp.status.playback.fragment.StatusPlaybackContactFragment",
                 loader
@@ -1223,7 +1221,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusPlaybackViewClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadStatusPlaybackViewClass") {
             val ids = listOf(Utils.getID("status_header", "id"), Utils.getID("menu", "id"))
             val clazz = bridge.findClass {
                 matcher {
@@ -1238,7 +1236,7 @@ object Unobfuscator {
     }
 
     fun loadBlueOnReplayMessageJobMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadBlueOnReplayMessageJobMethod") {
             bridge.findMethod {
                 matcher {
                     paramCount(0)
@@ -1252,7 +1250,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBlueOnReplayWaJobManagerMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadBlueOnReplayWaJobManagerMethod") {
             val result =
                 findFirstClassUsingStrings(loader, StringMatchType.Contains, "WaJobManager/start")
                     ?: throw Exception("BlueOnReplayWaJobManager method not found")
@@ -1267,7 +1265,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadArchiveChatClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadArchiveChatClass") {
             val indicatorLog = "archive/set-content-indicator-to-empty"
             val methods = bridge.findMethod {
                 matcher {
@@ -1287,7 +1285,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAntiRevokeOnCallReceivedMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadAntiRevokeOnCallReceivedMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1300,7 +1298,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnChangeStatus(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadOnChangeStatus") {
             var method = findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1337,7 +1335,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadViewHolder(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadViewHolder") {
             bridge.findMethod {
                 matcher {
                     usingNumbers(
@@ -1356,7 +1354,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadViewHolderField1(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadViewHolderField1") {
             val class1 = loadOnChangeStatus(loader).declaringClass.superclass
             ReflectionUtils.getFieldByType(class1, loadViewHolder(loader))
         }
@@ -1365,7 +1363,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusUserMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadStatusUserMethod") {
             val id = UnobfuscatorCache.getInstance().getOfuscateIDString("last seen %s")
             if (id < 1) throw Exception("GetStatusUser ID not found")
             val result = bridge.findMethod {
@@ -1386,7 +1384,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSendPresenceMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadSendPresenceMethod") {
             val methodData = bridge.findMethod {
                 matcher {
                     addUsingString("app/send-presence-subscription jid=")
@@ -1414,7 +1412,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadPinnedHashSetMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadPinnedHashSetMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1427,7 +1425,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetFiltersMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadGetFiltersMethod") {
             val clazzFilters = findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1442,7 +1440,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadPinnedInChatMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadPinnedInChatMethod") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingNumber(3732)
@@ -1458,7 +1456,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBlueOnReplayViewButtonMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadBlueOnReplayViewButtonMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1471,7 +1469,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBlueOnReplayStatusViewMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadBlueOnReplayStatusViewMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1484,7 +1482,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadChatLimitDeleteMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadChatLimitDeleteMethod") {
             val clazz = findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1534,7 +1532,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadChatLimitDelete2Method(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadChatLimitDelete2Method") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1548,7 +1546,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadNewMessageMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadNewMessageMethod") {
             val methodList = bridge.findMethod {
                 matcher {
                     usingStrings(listOf("INSERT_TABLE_MESSAGE_QUOTED"), StringMatchType.Equals)
@@ -1571,7 +1569,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOriginalMessageKey(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadOriginalMessageKey") {
             val editLog = "FMessageUtil/getOriginalMessageKeyIfEdited"
             val fmessageClass = loadFMessageClass(loader)
             val keyField = loadMessageKeyField(loader)
@@ -1611,7 +1609,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMessageEditMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadMessageEditMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1624,7 +1622,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCallerMessageEditMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadCallerMessageEditMethod") {
             val methodData1 = bridge.getMethodData(loadMessageEditMethod(loader))
             val fMessage = loadFMessageClass(loader)
             val invokes = methodData1!!.invokes
@@ -1645,7 +1643,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMessageEditTimestampField(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadMessageEditTimestampField") {
             val editInfoClass = loadCallerMessageEditMethod(loader).returnType
             val methodData = bridge.getMethodData(loadMessageEditMethod(loader))
                 ?: throw NoSuchFieldException("MessageEdit method data not found")
@@ -1662,7 +1660,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetEditMessageMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadGetEditMessageMethod") {
             val method = findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1690,7 +1688,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSetEditMessageField(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadSetEditMessageField") {
             var method = findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1718,7 +1716,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCoreMessageStore(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadCoreMessageStore") {
             var clazz = findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1737,7 +1735,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadDialogViewClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadDialogViewClass") {
             val id = Utils.getID("touch_outside", "id")
             val results = bridge.findMethod {
                 matcher {
@@ -1753,7 +1751,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadRecreateFragmentConstructor(loader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(loader) {
+        return UnobfuscatorCache.getInstance().getConstructor(loader, "loadRecreateFragmentConstructor") {
             val data = bridge.findMethod {
                 searchPackages("X.")
                 matcher {
@@ -1769,7 +1767,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnTabItemAddMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadOnTabItemAddMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1782,7 +1780,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetViewConversationMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadGetViewConversationMethod") {
             val clazz = ReflectionUtils.findClass(
                 "com.whatsapp.conversationslist.ConversationsFragment",
                 loader
@@ -1800,7 +1798,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnMenuItemSelected(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadOnMenuItemSelected") {
             val aClass = ReflectionUtils.findClass("androidx.viewpager.widget.ViewPager", loader)
             val result = Arrays.stream(aClass.declaredMethods).filter { m ->
                 m.parameterCount == 4 &&
@@ -1817,7 +1815,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnUpdateStatusChanged(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadOnUpdateStatusChanged") {
             val clazzData = bridge.findClass {
                 matcher {
                     addUsingString("UpdatesViewModel/")
@@ -1850,7 +1848,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetInvokeField(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadGetInvokeField") {
             val method = loadOnUpdateStatusChanged(loader)
             val methodData = bridge.getMethodData(DexSignUtil.getMethodDescriptor(method))
             val fields = methodData!!.usingFields
@@ -1865,7 +1863,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusInfoClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadStatusInfoClass") {
             findFirstClassUsingStrings(loader, StringMatchType.Contains, "ContactStatusDataItem")
                 ?: throw RuntimeException("StatusInfo class not found")
         }
@@ -1874,7 +1872,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusListUpdatesClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadStatusListUpdatesClass") {
             findFirstClassUsingStrings(loader, StringMatchType.Contains, "StatusListUpdates")
                 ?: throw RuntimeException("StatusListUpdates class not found")
         }
@@ -1883,7 +1881,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTabFrameClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadTabFrameClass") {
             findFirstClassUsingStrings(loader, StringMatchType.Contains, "android:menu:presenters")
                 ?: throw RuntimeException("TabFrame class not found")
         }
@@ -1892,7 +1890,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadRemoveChannelRecClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadRemoveChannelRecClass") {
             findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1903,7 +1901,7 @@ object Unobfuscator {
     }
 
     fun loadUpdatesFragmentOnStartMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadUpdatesFragmentOnStartMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Equals,
@@ -1913,7 +1911,7 @@ object Unobfuscator {
     }
 
     fun loadUpdatesFragmentAsyncInitMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadUpdatesFragmentAsyncInitMethod") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Equals,
@@ -1925,7 +1923,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFilterAdaperClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadFilterAdaperClass") {
             val clazzList = bridge.findClass {
                 matcher {
                     addUsingString("selectItem/position ")
@@ -1943,7 +1941,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSeeMoreConstructor(loader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(loader) {
+        return UnobfuscatorCache.getInstance().getConstructor(loader, "loadSeeMoreConstructor") {
             val commentClass =
                 findFirstClassUsingName(loader, StringMatchType.EndsWith, "CommentTextView")
             val commentClassData = bridge.getClassData(commentClass)
@@ -1983,7 +1981,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSendStickerMethods(loader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(loader) {
+        return UnobfuscatorCache.getInstance().getMethods(loader, "loadSendStickerMethods") {
             findAllMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -1996,7 +1994,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMaterialAlertDialog(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadMaterialAlertDialog") {
             val callConfirmationFragment = ReflectionUtils.findClass(
                 "com.whatsapp.calling.fragment.CallConfirmationFragment",
                 loader
@@ -2025,7 +2023,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadJidFactory(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadJidFactory") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -2040,7 +2038,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGroupCheckAdminMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadGroupCheckAdminMethod") {
             val classData = bridge.findClass {
                 matcher {
                     addUsingString("saveGroupParticipants/INSERT_GROUP_PARTICIPANT_USER")
@@ -2070,7 +2068,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStartPrefsConfig(loader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(loader) {
+        return UnobfuscatorCache.getInstance().getConstructor(loader, "loadStartPrefsConfig") {
             val results = bridge.findMethod {
                 matcher {
                     addUsingString("startup_migrated_version")
@@ -2084,7 +2082,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCheckOnlineMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadCheckOnlineMethod") {
             var method = findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -2103,7 +2101,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadEphemeralInsertdb(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadEphemeralInsertdb") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingString("expire_timestamp")
@@ -2121,7 +2119,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadVideoViewContainerClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadVideoViewContainerClass") {
             findFirstClassUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -2134,7 +2132,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadImageVewContainerClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadImageVewContainerClass") {
             val clazzList = bridge.findClass {
                 matcher {
                     addMethod {
@@ -2155,7 +2153,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun getFilterView(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "getFilterView") {
             val filterId = Utils.getID("conversations_swipe_to_reveal_filters_stub", "id")
             val results = bridge.findClass {
                 matcher {
@@ -2172,7 +2170,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadActionUser(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadActionUser") {
             val fMessageClass = loadFMessageClass(loader)
             val result = bridge.findMethod {
                 matcher {
@@ -2188,7 +2186,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnPlaybackFinished(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadOnPlaybackFinished") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2201,7 +2199,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadNextStatusRunMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadNextStatusRunMethod") {
             val methodList = bridge.findMethod {
                 matcher {
                     addUsingString("playMiddleTone")
@@ -2216,7 +2214,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnInsertReceipt(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadOnInsertReceipt") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingString("INSERT_RECEIPT_USER")
@@ -2228,7 +2226,7 @@ object Unobfuscator {
     }
 
     fun loadMediaTypeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadMediaTypeMethod") {
             val classMsgReplyAct = findFirstClassUsingName(
                 classLoader,
                 StringMatchType.EndsWith,
@@ -2260,7 +2258,7 @@ object Unobfuscator {
     }
 
     fun loadOriginFMessageField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadOriginFMessageField") {
             val result = bridge.findMethod {
                 matcher {
                     usingStrings("audio/ogg; codecs=opu")
@@ -2287,7 +2285,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadForwardAudioTypeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadForwardAudioTypeMethod") {
             val results = findAllMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2312,7 +2310,7 @@ object Unobfuscator {
     }
 
     fun loadPlaybackSpeed(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadPlaybackSpeed") {
             bridge.findMethod {
                 matcher {
                     anyOf {
@@ -2339,7 +2337,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadListUpdateItems(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadListUpdateItems") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingString("Running diff util, updates list size", StringMatchType.Contains)
@@ -2353,7 +2351,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadHeaderChannelItemClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadHeaderChannelItemClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2367,7 +2365,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadListChannelItemClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadListChannelItemClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2380,7 +2378,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadExpirationClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadExpirationClass") {
             val methods = findAllMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2395,7 +2393,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAbsViewHolder(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadAbsViewHolder") {
             findFirstClassUsingStrings(classLoader, StringMatchType.Contains, "not recyclable")
                 ?: throw RuntimeException("AbsViewHolder class not found")
         }
@@ -2404,7 +2402,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFragmentViewMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadFragmentViewMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2417,7 +2415,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCopiedMessageMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadCopiedMessageMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2430,7 +2428,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSenderPlayedClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadSenderPlayedClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2443,7 +2441,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSenderPlayedBusiness(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadSenderPlayedBusiness") {
             val loadSenderPlayed = loadSenderPlayedClass(classLoader)
             ReflectionUtils.findMethodUsingFilter(loadSenderPlayed) { method ->
                 method.parameterCount > 0 && method.parameterTypes[0] == Set::class.java
@@ -2454,7 +2452,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMediaTypeField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadMediaTypeField") {
             val methodData = bridge.findMethod {
                 matcher {
                     addUsingString("conversation/refresh")
@@ -2476,7 +2474,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadDefaultDoodleWallpaperMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadDefaultDoodleWallpaperMethod") {
             findFirstMethodUsingStrings(
                 classLoader, StringMatchType.Equals,
                 "ConversationDelegate/marker point: getDoodleWallpaperDrawable_start"
@@ -2487,7 +2485,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBubbleDrawableMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadBubbleDrawableMethod") {
             val methodData = bridge.findMethod {
                 matcher {
                     addUsingString("Unreachable code: direction=")
@@ -2502,7 +2500,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBallonDateDrawable(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadBallonDateDrawable") {
             val methodData = bridge.findMethod {
                 matcher {
                     addUsingString("Unreachable code: direction=")
@@ -2523,7 +2521,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBallonBorderDrawable(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadBallonBorderDrawable") {
             val clazz = loadBallonDateDrawable(classLoader).declaringClass
             ReflectionUtils.findMethodUsingFilterIfExists(clazz) { m ->
                 m.parameterCount == 3 && m.returnType == Drawable::class.java
@@ -2534,7 +2532,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadRootDetector(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadRootDetector") {
             val methods =
                 findAllMethodUsingStrings(classLoader, StringMatchType.Contains, "/system/bin/su")
             if (methods.isEmpty()) throw RuntimeException("RootDetector method not found")
@@ -2545,7 +2543,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCheckEmulator(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadCheckEmulator") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2558,7 +2556,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCheckCustomRom(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadCheckCustomRom") {
             findFirstMethodUsingStrings(classLoader, StringMatchType.Contains, "cyanogen")
                 ?: throw RuntimeException("CheckCustomRom method not found")
         }
@@ -2567,7 +2565,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTranscribeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTranscribeMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2579,7 +2577,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadShouldAutoTranscribeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadShouldAutoTranscribeMethod") {
             bridge.findMethod {
                 matcher {
                     returnType = "boolean"
@@ -2593,7 +2591,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadTranscriptionNeedsModelMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTranscriptionNeedsModelMethod") {
             val configClass = loadShouldAutoTranscribeMethod(classLoader).declaringClass
             bridge.findMethod {
                 matcher {
@@ -2626,7 +2624,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadTranscriptionEnabledMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTranscriptionEnabledMethod") {
             val configClass = loadShouldAutoTranscribeMethod(classLoader).declaringClass
             bridge.findMethod {
                 matcher {
@@ -2642,7 +2640,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadTranscriptionEligibleMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTranscriptionEligibleMethod") {
             val configClass = loadShouldAutoTranscribeMethod(classLoader).declaringClass
             bridge.findMethod {
                 matcher {
@@ -2658,7 +2656,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadTranscriptionRequestConstructor(classLoader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(classLoader) {
+        return UnobfuscatorCache.getInstance().getConstructor(classLoader, "loadTranscriptionRequestConstructor") {
             val shouldAutoTranscribe =
                 DexSignUtil.getMethodDescriptor(loadShouldAutoTranscribeMethod(classLoader))
             bridge.findMethod {
@@ -2674,7 +2672,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadTranscriptionEnqueueMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTranscriptionEnqueueMethod") {
             val shouldAutoTranscribe =
                 DexSignUtil.getMethodDescriptor(loadShouldAutoTranscribeMethod(classLoader))
             val requestClass = loadTranscriptionRequestConstructor(classLoader).declaringClass
@@ -2695,7 +2693,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadFmessageStatusField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadFmessageStatusField") {
             val fMessageClass = loadFMessageClass(classLoader).name
             val methodData = bridge.findMethod {
                 matcher {
@@ -2719,7 +2717,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadTranscriptionTextField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadTranscriptionTextField") {
             val method = findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2736,7 +2734,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadMessageChangedNotifyMethods(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadMessageChangedNotifyMethods") {
             val fMessageName = loadFMessageClass(classLoader).name
             val notify = bridge.findMethod {
                 matcher {
@@ -2758,7 +2756,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCheckSupportLanguage(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadCheckSupportLanguage") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2770,7 +2768,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTranscriptSegment(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadTranscriptSegment") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2782,7 +2780,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStateChangeMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStateChangeMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2794,7 +2792,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCachedMessageStoreKey(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadCachedMessageStoreKey") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -2806,7 +2804,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadCachedMessageStoreRowIdMethod(loader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethodOrNull(loader) {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(loader, "loadCachedMessageStoreRowIdMethod") {
             findAllMethodUsingStrings(
                 loader,
                 StringMatchType.Equals,
@@ -2817,7 +2815,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadScrollToMessageMethod(loader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethodOrNull(loader) {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(loader, "loadScrollToMessageMethod") {
             val fMessage = loadFMessageClass(loader).name
             val controller = bridge.findClass {
                 matcher {
@@ -2856,7 +2854,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAbstractMediaMessageClass(loader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(loader) {
+        return UnobfuscatorCache.getInstance().getClass(loader, "loadAbstractMediaMessageClass") {
             for (str in listOf(
                 "first_viewed_timestamp",
                 "Field is set but is null in MediaDataV2"
@@ -2882,7 +2880,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFragmentClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadFragmentClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.Contains, "mFragmentId=#")
                 ?: throw RuntimeException("Fragment class not found")
         }
@@ -2891,7 +2889,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMediaQualitySelectionMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadMediaQualitySelectionMethod") {
             val toolFlag = "enable_media_quality_tool"
             val methods = bridge.findMethod {
                 matcher {
@@ -2920,7 +2918,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFmessageTimestampField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadFmessageTimestampField") {
             val fmessageClass = loadFMessageClass(classLoader)
             val chatLimitDelete2Method = loadChatLimitDelete2Method(classLoader)
             val usingFields = bridge.getMethodData(chatLimitDelete2Method)!!.usingFields
@@ -2938,7 +2936,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadProximitySensorListenerClasses(classLoader: ClassLoader): Array<Class<*>> {
-        return UnobfuscatorCache.getInstance().getClasses(classLoader) {
+        return UnobfuscatorCache.getInstance().getClasses(classLoader, "loadProximitySensorListenerClasses") {
             val classDataList = bridge.findClass {
                 matcher {
                     addInterface(SensorEventListener::class.java.name)
@@ -2956,7 +2954,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadTcTokenMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTcTokenMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -2966,7 +2964,7 @@ object Unobfuscator {
     }
 
     fun loadStatusDataClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadStatusDataClass") {
             bridge.findClass {
                 matcher {
                     addUsingString("StatusData(", StringMatchType.StartsWith)
@@ -2976,7 +2974,7 @@ object Unobfuscator {
     }
 
     fun loadStatusProfileMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStatusProfileMethod") {
             val statusClass = loadStatusDataClass(classLoader)
             val convClass = findFirstClassUsingName(
                 classLoader,
@@ -3024,7 +3022,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadVoipManager(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadVoipManager") {
             val voipClass = WppCore.voipManagerClass
             val superClasses = bridge.findClass {
                 matcher {
@@ -3044,7 +3042,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadWaContactClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadWaContactClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3056,7 +3054,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadViewAddSearchBarMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadViewAddSearchBarMethod") {
             for (str in listOf(
                 "HeaderFooterRecyclerViewAdapter/addHeaderViewItemIfNeeded",
                 "HeaderFooterRecyclerViewAdapter/addFooterViewItemAtPositionIfNeeded"
@@ -3071,7 +3069,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAddOptionSearchBarMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadAddOptionSearchBarMethod") {
             val chain = homeActivityClassDataChain(WppCore.homeActivityClass)
             if (chain.isEmpty()) throw NoSuchMethodError("HomeActivity class data not found")
             val searchId = Utils.getID("menuitem_search", "id")
@@ -3092,7 +3090,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBottomNavigationViewClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadBottomNavigationViewClass") {
             val clazz = bridge.findClass {
                 matcher {
                     anyOf {
@@ -3122,7 +3120,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAddMenuAndroidX(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadAddMenuAndroidX") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3134,7 +3132,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadConvertLidToJid(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadConvertLidToJid") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -3146,7 +3144,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadConvertJidToLid(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadConvertJidToLid") {
             findFirstMethodUsingStrings(
                 loader,
                 StringMatchType.Contains,
@@ -3158,7 +3156,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMeManagerClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadMeManagerClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.StartsWith, "memanager/setMe")
                 ?: throw RuntimeException("MeManager class not found")
         }
@@ -3167,7 +3165,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMySearchBarMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadMySearchBarMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.EndsWith,
@@ -3180,7 +3178,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAdVerifyMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadAdVerifyMethod") {
             val method = bridge.findMethod {
                 matcher {
                     usingStrings("is_wfal_paused")
@@ -3194,7 +3192,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadFilterDimenId(classLoader: ClassLoader): Int {
-        return UnobfuscatorCache.getInstance().getNumber(classLoader) {
+        return UnobfuscatorCache.getInstance().getNumber(classLoader, "loadFilterDimenId") {
             val methodData = findConversationsHeightMethodData(classLoader)
                 ?: throw Exception("ConversationsFragment A00 method not found")
 
@@ -3208,7 +3206,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadHeaderRowDimenId(classLoader: ClassLoader): Int {
-        return UnobfuscatorCache.getInstance().getNumber(classLoader) {
+        return UnobfuscatorCache.getInstance().getNumber(classLoader, "loadHeaderRowDimenId") {
             val methodData = findConversationsHeightMethodData(classLoader)
                 ?: throw Exception("ConversationsFragment A00 method not found")
             val dimenIds = headerDimenIds(methodData)
@@ -3224,7 +3222,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadChatFilterViewMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadChatFilterViewMethod") {
             val value = Utils.getID("conversations_swipe_to_reveal_filter_recycler_view", "id")
             val method = bridge.findMethod {
                 matcher {
@@ -3271,7 +3269,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadConversationsHeightMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadConversationsHeightMethod") {
             val methodData = findConversationsHeightMethodData(classLoader)
                 ?: throw RuntimeException("ConversationsFragment height calculation method not found")
             return@getMethod methodData.getMethodInstance(classLoader)
@@ -3281,7 +3279,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadConversationsUpdateLayoutMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadConversationsUpdateLayoutMethod") {
             val classData = bridge.findClass {
                 matcher {
                     className(".ConversationsFragment", StringMatchType.EndsWith)
@@ -3303,7 +3301,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadNotificationMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadNotificationMethod") {
             val invokedMethod = bridge.findMethod {
                 matcher {
                     addUsingString("LastMessageStore/getLastMessagesForNotificationAfterReply")
@@ -3316,7 +3314,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadLockedChatsMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadLockedChatsMethod") {
             // The locked chats screen reads its list from a no-arg ArrayList getter on the chats
             // manager. R8 merges the fragment's A2l into its superclass, so scan both.
             val lockedFragment = bridge.getClassData(
@@ -3370,7 +3368,7 @@ object Unobfuscator {
     @JvmStatic
     fun loadLockedChatsContainerClass(classLoader: ClassLoader): Class<*>? {
         return runCatching {
-            UnobfuscatorCache.getInstance().getClass(classLoader) {
+            UnobfuscatorCache.getInstance().getClass(classLoader, "loadLockedChatsContainerClass") {
                 bridge.findMethod {
                     matcher {
                         name = "setOnLockedChatsInflateListener"
@@ -3386,7 +3384,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadCallsHistoryBuildMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadCallsHistoryBuildMethod") {
             val viewModelClass = findFirstClassUsingName(
                 classLoader,
                 StringMatchType.EndsWith,
@@ -3414,7 +3412,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusPlaybackNavigationMethod(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadStatusPlaybackNavigationMethod") {
             val activityClass = findFirstClassUsingName(
                 loader,
                 StringMatchType.EndsWith,
@@ -3446,7 +3444,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusPlaybackCarouselField(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadStatusPlaybackCarouselField") {
             val activityClass = findFirstClassUsingName(
                 loader,
                 StringMatchType.EndsWith,
@@ -3477,7 +3475,7 @@ object Unobfuscator {
     @JvmStatic
     fun loadStatusPlaybackCarouselItemKeyMethod(loader: ClassLoader): Method? {
         return runCatching {
-            UnobfuscatorCache.getInstance().getMethod(loader) {
+            UnobfuscatorCache.getInstance().getMethod(loader, "loadStatusPlaybackCarouselItemKeyMethod") {
                 val carouselClass = loadStatusPlaybackCarouselField(loader).type
                 val indexOfMethod = carouselClass.declaredMethods.firstOrNull {
                     !Modifier.isStatic(it.modifiers) &&
@@ -3499,7 +3497,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadViewCoverPhotoCreateMethod(classLoader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader, "loadViewCoverPhotoCreateMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Equals,
@@ -3510,7 +3508,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadGetCoverPhotoFileMethod(classLoader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethodOrNull(classLoader, "loadGetCoverPhotoFileMethod") {
             findFirstMethodUsingStrings(classLoader, StringMatchType.Equals, "me_cover_photo.jpg")
         }
     }
@@ -3518,7 +3516,7 @@ object Unobfuscator {
     @JvmStatic
     fun loadUpdateMissedCallNotificationMethod(classLoader: ClassLoader): Method? {
         return runCatching {
-            UnobfuscatorCache.getInstance().getMethod(classLoader) {
+            UnobfuscatorCache.getInstance().getMethod(classLoader, "loadUpdateMissedCallNotificationMethod") {
                 bridge.findMethod {
                     matcher {
                         modifiers = Modifier.STATIC
@@ -3553,7 +3551,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetProfilePhotoMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadGetProfilePhotoMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3566,7 +3564,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadChatCacheClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadChatCacheClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.StartsWith, "Chatscache/")!!
         }
     }
@@ -3574,7 +3572,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadLoadedContactsMethod(classLoader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadLoadedContactsMethod") {
             val methods = bridge.findMethod {
                 matcher {
                     addUsingNumber(8726)
@@ -3610,7 +3608,7 @@ object Unobfuscator {
 
 
     fun loadMediaTranscoderStart(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadMediaTranscoderStart") {
             bridge.findMethod {
                 matcher {
                     usingStrings("MediaTranscode/Starting")
@@ -3622,7 +3620,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadWaContactGetWaNameField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadWaContactGetWaNameField") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingString("ContactManagerDatabase/updateContactWAName")
@@ -3651,7 +3649,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadWaContactDataClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadWaContactDataClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.EndsWith, "WaContactData")!!
         }
     }
@@ -3659,7 +3657,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadWaContactDataDisplayNameMethod(classLoader: ClassLoader): Field? {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadWaContactDataDisplayNameMethod") {
             val methods = bridge.findMethod {
                 matcher {
                     addUsingString("ContactManagerDatabase/updateGroupInfo")
@@ -3694,7 +3692,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetWaContactMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadGetWaContactMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3706,7 +3704,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSharedPreferencesClasses(classLoader: ClassLoader): Array<Class<*>>? {
-        return UnobfuscatorCache.getInstance().getClasses(classLoader) {
+        return UnobfuscatorCache.getInstance().getClasses(classLoader, "loadSharedPreferencesClasses") {
             val descendants = LinkedHashMap<String, ClassData>()
             var parents = listOf(SharedPreferences::class.java.name)
             while (parents.isNotEmpty()) {
@@ -3732,7 +3730,7 @@ object Unobfuscator {
     }
 
     fun loadPinnedChatsPremiumUpsellMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadPinnedChatsPremiumUpsellMethod") {
             bridge.findMethod {
                 matcher {
                     returnType(Boolean::class.javaPrimitiveType!!)
@@ -3749,7 +3747,7 @@ object Unobfuscator {
     }
 
     fun loadPinChatHandlerMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadPinChatHandlerMethod") {
             val method = findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3765,7 +3763,7 @@ object Unobfuscator {
     }
 
     fun loadPinSelectedChatsMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadPinSelectedChatsMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3775,7 +3773,7 @@ object Unobfuscator {
     }
 
     fun loadTrimExcessPinnedChatsMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTrimExcessPinnedChatsMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3787,7 +3785,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSetPinnedLimitMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadSetPinnedLimitMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3849,7 +3847,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadMediaDataVideoConfigurationClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadMediaDataVideoConfigurationClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3861,7 +3859,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusStyleMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStatusStyleMethod") {
             val method = bridge.findMethod {
                 matcher {
                     addUsingNumber(8522)
@@ -3875,7 +3873,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadProcessImageQualityClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadProcessImageQualityClass") {
             val classDataList = bridge.findClass {
                 matcher {
                     addUsingString("ProcessImageQuality(", StringMatchType.StartsWith)
@@ -3889,7 +3887,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetProfilePhoto(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadGetProfilePhoto") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3901,7 +3899,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadDialerProfilePictureLoader(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadDialerProfilePictureLoader") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3913,7 +3911,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadBottomBarConfigClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadBottomBarConfigClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.Contains, "BottomBarConfig(")!!
         }
     }
@@ -3921,7 +3919,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnCreatedMenuConversation(loader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(loader) {
+        return UnobfuscatorCache.getInstance().getMethod(loader, "loadOnCreatedMenuConversation") {
             val conversationClass =
                 findFirstClassUsingName(loader, StringMatchType.EndsWith, "Conversation")
             ReflectionUtils.findMethodUsingFilter(conversationClass) { m -> m.parameterCount == 1 && m.parameterTypes[0] == Menu::class.java }!!
@@ -3931,7 +3929,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFStatusKeyClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadFStatusKeyClass") {
             bridge.findClass {
                 matcher {
                     addUsingString("Key(id=")
@@ -3945,7 +3943,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadFStatusClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadFStatusClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.Contains, "FStatus state")!!
         }
     }
@@ -3953,7 +3951,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadAntiRevokeFStatusMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadAntiRevokeFStatusMethod") {
             val fStatusKeyClass = loadFStatusKeyClass(classLoader)
             val clazz = bridge.findClass {
                 matcher {
@@ -3984,7 +3982,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadGetStatusByKey(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadGetStatusByKey") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -3996,7 +3994,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadFStatusToFMessage(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadFStatusToFMessage") {
             bridge.findMethod {
                 matcher {
                     addUsingString("mapFStatusToFMessageForForwarding", StringMatchType.Contains)
@@ -4011,7 +4009,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusPlaybackReplyContainerViewMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStatusPlaybackReplyContainerViewMethod") {
             val holderClass = loadStatusPlaybackReplyContainer(classLoader).returnType
             bridge.getClassData(holderClass.name)?.findMethod {
                 matcher {
@@ -4031,7 +4029,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadStatusPlaybackReplyContainer(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStatusPlaybackReplyContainer") {
             val clazz = findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4054,7 +4052,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadProtocolTreeNodeClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadProtocolTreeNodeClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4066,7 +4064,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadKeyValueClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadKeyValueClass") {
             findFirstClassUsingStrings(classLoader, StringMatchType.Contains, "KeyValue{key=")!!
         }
     }
@@ -4074,7 +4072,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadLockedAuthCheckMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadLockedAuthCheckMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4087,7 +4085,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadGetCurrentPageInHomeField(classLoader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadGetCurrentPageInHomeField") {
             val method = bridge.getMethodData(loadAddOptionSearchBarMethod(classLoader))
             for (uField in method!!.usingFields) {
                 if (uField.field.declaredClassName == method.declaredClassName && uField.field.typeName == "int")
@@ -4101,7 +4099,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadFMediaStatusClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadFMediaStatusClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4114,7 +4112,7 @@ object Unobfuscator {
 
     @JvmStatic
     fun loadWaContactNumberField(classLoader: ClassLoader): Field? {
-        return UnobfuscatorCache.getInstance().getField(classLoader) {
+        return UnobfuscatorCache.getInstance().getField(classLoader, "loadWaContactNumberField") {
             val waContact = loadWaContactClass(classLoader)
             val waContactData = bridge.getClassData(waContact)
                 ?: throw NoSuchFieldException("WaContact class data not found")
@@ -4139,7 +4137,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadSeenReceiptForStatus(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadSeenReceiptForStatus") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4151,7 +4149,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadOnConversationsListChangedMethod(classLoader: ClassLoader): Method? {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadOnConversationsListChangedMethod") {
             findFirstMethodUsingStringsFilter(
                 classLoader,
                 "com.whatsapp.conversationslist",
@@ -4162,7 +4160,7 @@ object Unobfuscator {
     }
 
     fun loadMultiSelectionLimitInfoClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadMultiSelectionLimitInfoClass") {
             bridge.findClass {
                 matcher {
                     usingStrings("MultiSelectionLimitInfo")
@@ -4173,7 +4171,7 @@ object Unobfuscator {
 
 
     fun loadOndispatchMessage(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadOndispatchMessage") {
             bridge.findMethod {
                 matcher {
                     anyOf {
@@ -4194,7 +4192,7 @@ object Unobfuscator {
     }
 
     fun loadLayoutClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadLayoutClass") {
             findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4206,7 +4204,7 @@ object Unobfuscator {
 
 
     fun loadTextStatusDataClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadTextStatusDataClass") {
             val textDataList = bridge.findClass {
                 matcher {
                     usingStrings("TextData;")
@@ -4222,7 +4220,7 @@ object Unobfuscator {
     }
 
     fun loadTextStatusComposerOnCreate(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadTextStatusComposerOnCreate") {
             val clazz = findFirstClassUsingName(
                 classLoader,
                 StringMatchType.EndsWith,
@@ -4239,7 +4237,7 @@ object Unobfuscator {
     }
 
     fun loadTextStatusData(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadTextStatusData") {
             val textData = loadTextStatusDataClass(classLoader)
             bridge.findMethod {
                 matcher {
@@ -4250,7 +4248,7 @@ object Unobfuscator {
     }
 
     fun loadTextStatusDataFStatus(classLoader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(classLoader) {
+        return UnobfuscatorCache.getInstance().getConstructor(classLoader, "loadTextStatusDataFStatus") {
             val textData = loadTextStatusDataClass(classLoader)
             bridge.findMethod {
                 matcher {
@@ -4261,7 +4259,7 @@ object Unobfuscator {
     }
 
     fun loadStickerColoredOutline(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStickerColoredOutline") {
             bridge.findMethod {
                 matcher {
                     paramCount(3, 6)
@@ -4279,7 +4277,7 @@ object Unobfuscator {
     }
 
     fun loadStickerStyleConstructor(classLoader: ClassLoader): Constructor<*> {
-        return UnobfuscatorCache.getInstance().getConstructor(classLoader) {
+        return UnobfuscatorCache.getInstance().getConstructor(classLoader, "loadStickerStyleConstructor") {
             val styleClass = findFirstClassUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
@@ -4301,7 +4299,7 @@ object Unobfuscator {
     }
 
     fun loadStickerVideoFrameMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStickerVideoFrameMethod") {
             bridge.findMethod {
                 matcher {
                     returnType(Bitmap::class.java)
@@ -4342,19 +4340,19 @@ object Unobfuscator {
     }
 
     fun loadEmojiSpanDrawMethods(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadEmojiSpanDrawMethods") {
             findSpanMethods(classLoader, "draw", 9)
         }
     }
 
     fun loadEmojiSpanGetSizeMethods(classLoader: ClassLoader): Array<Method> {
-        return UnobfuscatorCache.getInstance().getMethods(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethods(classLoader, "loadEmojiSpanGetSizeMethods") {
             findSpanMethods(classLoader, "getSize", 5)
         }
     }
 
     fun loadProfilePhotoProtocolHelperClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadProfilePhotoProtocolHelperClass") {
             bridge.findClass {
                 matcher {
                     usingStrings("ProfilePhotoManager/sendGetSubProfilePhoto")
@@ -4366,7 +4364,7 @@ object Unobfuscator {
     @Throws(Exception::class)
     @JvmStatic
     fun loadPopupWindowMessageClass(classLoader: ClassLoader): Class<*> {
-        return UnobfuscatorCache.getInstance().getClass(classLoader) {
+        return UnobfuscatorCache.getInstance().getClass(classLoader, "loadPopupWindowMessageClass") {
             bridge.findClass {
                 matcher {
                     usingStrings("MessageSelectionDropDownRecyclerView")
@@ -4377,7 +4375,7 @@ object Unobfuscator {
     }
 
     fun loadSwipeUpInGroupMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadSwipeUpInGroupMethod") {
             val id = UnobfuscatorCache.getInstance().getOfuscateIDString("Keep holding to talk")
             bridge.findMethod {
                 matcher {
@@ -4388,7 +4386,7 @@ object Unobfuscator {
     }
 
     fun loadStatusPlaybackCurrentIndexField(loader: ClassLoader): Field {
-        return UnobfuscatorCache.getInstance().getField(loader) {
+        return UnobfuscatorCache.getInstance().getField(loader, "loadStatusPlaybackCurrentIndexField") {
             val methods = bridge.findMethod {
                 matcher {
                     usingStrings("playbackFragment/setPageActive no-messages ")
@@ -4424,7 +4422,7 @@ object Unobfuscator {
     }
 
     fun loadStartOutgoingCallMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadStartOutgoingCallMethod") {
             val nullContactLog = "outgoing-launch/cm-null-contact"
             val waContactClass = loadWaContactClass(classLoader)
             val methods = bridge.findMethod {
@@ -4454,7 +4452,7 @@ object Unobfuscator {
     @JvmStatic
     @Throws(Exception::class)
     fun loadReadReceiptMethod(classLoader: ClassLoader): Method {
-        return UnobfuscatorCache.getInstance().getMethod(classLoader) {
+        return UnobfuscatorCache.getInstance().getMethod(classLoader, "loadReadReceiptMethod") {
             findFirstMethodUsingStrings(
                 classLoader,
                 StringMatchType.Contains,
