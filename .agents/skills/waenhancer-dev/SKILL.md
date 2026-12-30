@@ -1,0 +1,83 @@
+---
+name: waenhancer-dev
+description: Living development guide for building, optimizing, verifying, and maintaining custom Xposed/LSPosed features in the Itzmepromgitman/WaEnhancer fork. Always consult and update this skill before adding or modifying WhatsApp hooks.
+---
+
+# WaEnhancer Fork Development Skill
+
+This skill is the **living source of truth** for developing features in `Itzmepromgitman/WaEnhancer` (fork of `Waenhancer-Dev/WaEnhancer`). Update the **Lessons Learned** and **Custom Features** sections whenever a new feature, hook, or fix is verified.
+
+## 1. Before Writing Any Hook (Mandatory Context Gathering)
+
+**Never guess WhatsApp resource IDs, class names, or obfuscated method names.** Run:
+
+```bash
+./scripts/wa-context.sh hooks <keyword>
+./scripts/wa-context.sh features
+```
+
+If a WhatsApp APK is available locally, always inspect it first using the preinstalled SDK tools (`aapt2`, `apkanalyzer`, `dexdump`):
+
+```bash
+./scripts/wa-context.sh apk /path/to/whatsapp.apk "locked|chat_lock|contact_photo"
+```
+
+## 2. WaEnhancer Architecture Map
+
+| Component | File | Purpose |
+| --- | --- | --- |
+| Xposed Entry | `app/src/main/java/com/wmods/wppenhacer/WppXposed.kt` | Hooks `Instrumentation.callApplicationOnCreate` inside `com.whatsapp` / `com.whatsapp.w4b` |
+| Feature Loader | `app/src/main/java/com/wmods/wppenhacer/xposed/core/FeatureLoader.kt` | Initializes `RemotePrefs`, `WaContactWpp`, `WppCore`, and runs every feature in `FeatureRegistry` |
+| Remote Preferences | `app/src/main/java/com/wmods/wppenhacer/xposed/core/RemotePrefs.kt` | Reads synced module prefs via libxposed store or `PrefsProvider` |
+| Feature Registry | `app/src/main/java/com/wmods/wppenhacer/xposed/core/FeatureRegistry.kt` | All `Feature` classes instantiated reflectively with `(ClassLoader, SharedPreferences)` |
+| Feature Search | `app/src/main/java/com/wmods/wppenhacer/utils/FeatureCatalog.kt` | Registers settings entries in WaEnhancer's search bar |
+| DexKit Loaders | `app/src/main/java/com/wmods/wppenhacer/xposed/core/devkit/Unobfuscator.kt` | All obfuscation-safe WhatsApp class/method/field loaders |
+| Home Row Listener | `app/src/main/java/com/wmods/wppenhacer/xposed/features/listeners/ContactItemListener.kt` | Fires `onBind(waContact, view)` on **every** chat list row bind (`contact_photo` `ImageView`) |
+| Message Row Listener | `app/src/main/java/com/wmods/wppenhacer/xposed/features/listeners/ConversationItemListener.kt` | Fires on message bubble bind |
+| Home 3-Dot Menu | `app/src/main/java/com/wmods/wppenhacer/xposed/features/others/MenuHome.kt` | Hosts `HomeButton` items in WhatsApp's Home overflow menu / toolbar |
+| Home Button Enum | `app/src/main/java/com/wmods/wppenhacer/utils/HomeButton.kt` | Defines toolbar/3-dot menu button IDs, icons, and defaults |
+| View Hook Dispatcher | `app/src/main/java/com/wmods/wppenhacer/xposed/core/ViewHookDispatcher.kt` | Shared `onAttachedToWindow`, `onSetFlags`, and `onFrameLayoutMeasured` hooks (avoid duplicate global `View` hooks) |
+| AB Props Override | `app/src/main/java/com/wmods/wppenhacer/xposed/features/general/PropsHook.kt` | Overrides WhatsApp AB prop booleans/ints/strings |
+| Contact Helper | `app/src/main/java/com/wmods/wppenhacer/xposed/core/components/WaContactWpp.kt` | Wraps `WaContact`, `getWaContactFromJid()`, and `getProfilePhoto(fullImage)` |
+| Updater (in-WA) | `app/src/main/java/com/wmods/wppenhacer/UpdateChecker.kt` | Checks `Itzmepromgitman/WaEnhancer/releases/latest` |
+| Updater (Dashboard) | `app/src/main/java/com/wmods/wppenhacer/ui/fragments/HomeFragment.kt` | Dashboard update card checking `Itzmepromgitman/WaEnhancer/releases/latest` |
+| CI Sync & Build | `.github/workflows/sync-and-build.yml` | Daily upstream merge (`-X ours`), feature verification, persistent signing, release publish |
+
+## 3. Custom Features Registry (This Fork)
+
+| Feature | Key | Main File | Key Hooks Used |
+| --- | --- | --- | --- |
+| Hide Locked Chats | `hide_locked_chats` | `xposed/features/privacy/HideLockedChats.kt` | `MenuHome` (`HomeButton.LOCKED_CHATS`), `Activity::class.java.dispatchTouchEvent` (double left swipe with `rawX`/`rawY`), `ListView.addHeaderView`, `ViewHookDispatcher`, dynamic label/resource-name row hiding |
+| Custom Profile Photo | `custom_profile_photo` | `xposed/features/media/CustomProfilePhoto.kt` | `ContactItemListener.contactListeners` + circular `LruCache`, `Unobfuscator.loadGetProfilePhotoMethod` (`ConcurrentHashMap` index + bypass flag for real photo), `ContactInfoActivity` / `GroupChatInfoActivity` card + 3-dot menu fallback |
+| Fork Auto-Updater | — | `UpdateChecker.kt`, `HomeFragment.kt`, `AboutActivity.kt` | Points to `Itzmepromgitman/WaEnhancer/releases/latest`, parses hash via `substringAfterLast("-")`, opens direct `.apk` download URL |
+
+## 4. Critical Rules & Lessons Learned
+
+1. **Always register hooks unconditionally, gate with live `enabled`:**
+   `RemotePrefs` may still be syncing when `doHook()` runs. Never return early before registering `MenuHome` items, listeners, or framework hooks. Refresh the cached `@Volatile var enabled` on `STARTED`/`RESUMED` so hot paths stay lock-free.
+2. **Always use `ContactItemListener` for Home/chat-list avatars:**
+   Hooking `Unobfuscator.loadGetProfilePhotoMethod` alone only updates photo streams (e.g. `ContactInfoActivity`), NOT cached thumbnails on the Home chat list. Use `ContactItemListener.contactListeners` + `view.findViewById<ImageView>(contactPhotoId)` + circular `LruCache`. Always clear `imageView.tag = null` for recycled rows with no custom photo.
+3. **Hook framework `Activity` methods directly when avoiding subclass/obfuscation issues:**
+   Follow `FeatureLoader.hookErrorDialog` (`Activity::class.java.resolve().firstMethod { name = "dispatchTouchEvent"; ... }`) and filter `simpleName == "HomeActivity"`. Use screen-space `rawX`/`rawY` so `ViewPager` translation does not break swipes.
+4. **Always support `UserJid`, `GroupJid`, and `Intent` `"jid"` fallback:**
+   `FMessageWpp.UserJid(groupJid)` fails on groups. Fall back to `getRawString()`, `toString()`, and `activity.intent?.getStringExtra("jid")`.
+5. **Optimize hot paths & bitmap memory:**
+   - Precompile `Regex` objects in `companion object`.
+   - Use in-memory `ConcurrentHashMap` indexes instead of disk `stat()` syscalls in list/avatar hooks.
+   - Use two-pass `BitmapFactory.Options` downsampling (`inJustDecodeBounds` + `inSampleSize`) before decoding gallery photos (`1024px` save / `256px` thumb).
+   - Use `@Volatile` single-entry cache for frequent per-activity touch hooks.
+6. **Never swallow hook failures silently:**
+   Use `log(...)` (not `logDebug(...)`) for hook setup errors so LSPosed logs show the exact cause immediately.
+7. **Persistent APK signing & upstream sync:**
+   - Releases are signed using GitHub Actions secrets `KEY_STORE`, `KEY_STORE_PASSWORD`, `ALIAS`, `KEY_PASSWORD`. Never regenerate or delete these secrets or future APKs won't install on top of existing installs.
+   - Release tags use `custom-<version>-<sha>`. Always parse commit hash via `tagName.substringAfterLast("-")`.
+
+## 5. Verification & Build Checklist
+
+1. Run local checks:
+   ```bash
+   ./scripts/wa-context.sh verify
+   ```
+2. For hot-path changes, run a quick JVM micro-benchmark with `javac`/`java` to compare before vs after.
+3. Push to both `feat/hide-locked-chats` and `master` on `Itzmepromgitman/WaEnhancer` — GitHub Actions runs `sync-and-build.yml`, verifies all custom feature anchors, compiles `assembleWhatsappRelease`, and publishes a persistently signed APK release.
+4. Note: Runtime testing inside WhatsApp requires a rooted device with LSPosed. When diagnosing a runtime issue, check **LSPosed → Logs** for `[Hide Locked Chats]` or `[Custom Profile Photo]`.

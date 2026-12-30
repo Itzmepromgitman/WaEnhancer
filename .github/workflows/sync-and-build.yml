@@ -44,19 +44,9 @@ jobs:
 
       - name: Verify custom features are present
         run: |
-          test -f app/src/main/java/com/wmods/wppenhacer/xposed/features/privacy/HideLockedChats.kt
-          grep -q "hookDoubleLeftSwipe" app/src/main/java/com/wmods/wppenhacer/xposed/features/privacy/HideLockedChats.kt
-          grep -q "HideLockedChats::class.java" app/src/main/java/com/wmods/wppenhacer/xposed/core/FeatureRegistry.kt
-          grep -q "LOCKED_CHATS(" app/src/main/java/com/wmods/wppenhacer/utils/HomeButton.kt
-          grep -q 'app:key="hide_locked_chats"' app/src/main/res/xml/fragment_privacy.xml
-          grep -q 'name="locked_chats_menu_title"' app/src/main/res/values/strings.xml
-          test -f app/src/main/java/com/wmods/wppenhacer/xposed/features/media/CustomProfilePhoto.kt
-          grep -q "CustomProfilePhoto::class.java" app/src/main/java/com/wmods/wppenhacer/xposed/core/FeatureRegistry.kt
-          grep -q 'app:key="custom_profile_photo"' app/src/main/res/xml/fragment_privacy.xml
-          grep -q 'name="custom_profile_photo"' app/src/main/res/values/strings.xml
-          grep -q "Itzmepromgitman/WaEnhancer" app/src/main/java/com/wmods/wppenhacer/UpdateChecker.kt
-          grep -q "Itzmepromgitman/WaEnhancer" app/src/main/java/com/wmods/wppenhacer/ui/fragments/HomeFragment.kt
-          echo "All custom features (Hide Locked Chats + double left swipe + Custom Profile Photo + Fork Updater) verified!"
+          chmod +x scripts/wa-context.sh
+          ./scripts/wa-context.sh verify
+          test -f .agents/skills/waenhancer-dev/SKILL.md
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
