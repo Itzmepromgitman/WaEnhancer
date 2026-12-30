@@ -3,23 +3,31 @@ package com.wmods.wppenhacer.xposed.features.privacy
 import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
+import android.view.GestureDetector
 import android.view.Menu
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import com.highcapable.kavaref.KavaRef.Companion.resolve
+import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.wmods.wppenhacer.R
 import com.wmods.wppenhacer.utils.HomeButton
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.ViewHookDispatcher
+import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
 import com.wmods.wppenhacer.xposed.features.others.MenuHome
 import com.wmods.wppenhacer.xposed.utils.Utils
 import org.luckypray.dexkit.query.enums.StringMatchType
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+import kotlin.math.abs
 
 /**
  * Hides the "Locked chats" entry banner/row from the WhatsApp home screen
- * and exposes a shortcut to open Locked Chats from the home 3-dot overflow menu
- * (or toolbar, configurable via Home Buttons layout).
+ * and opens Locked Chats on a double left swipe from the home page or via
+ * the home 3-dot overflow menu.
  */
 class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) :
     Feature(classLoader, preferences) {
@@ -33,6 +41,11 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     @Volatile
     private var resolvedBannerClasses: Set<Class<*>> = emptySet()
 
+    private val detectors = WeakHashMap<Activity, GestureDetector>()
+
+    @Volatile
+    private var lastLeftSwipeMs: Long = 0L
+
     override fun doHook() {
         if (!xprefs.getBoolean(PREF_KEY, false)) return
 
@@ -42,6 +55,7 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
 
         MenuHome.addMenuItem(HomeButton.LOCKED_CHATS, ::insertLockedChatsMenuItem)
         hookHideLockedBanner()
+        hookDoubleLeftSwipe()
     }
 
     override fun getPluginName(): String = "Hide Locked Chats"
@@ -86,6 +100,68 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
             if (!isLockedChatsEntryView(view)) return@onSetFlags flags
             (flags and VISIBILITY_MASK.inv()) or View.GONE
         }
+    }
+
+    private fun hookDoubleLeftSwipe() {
+        runCatching {
+            WppCore.homeActivityClass.resolve().firstMethod {
+                name = "dispatchTouchEvent"
+                superclass()
+                parameters(MotionEvent::class.java)
+            }.hook {
+                before {
+                    if (!xprefs.getBoolean(PREF_KEY, false)) return@before
+                    val event = args.getOrNull(0) as? MotionEvent ?: return@before
+                    val activity = instance as? Activity ?: return@before
+                    val detector = synchronized(detectors) {
+                        detectors.getOrPut(activity) { createSwipeDetector(activity) }
+                    }
+                    detector.onTouchEvent(event)
+                }
+            }
+        }.onFailure { logDebug(it) }
+    }
+
+    private fun createSwipeDetector(activity: Activity): GestureDetector {
+        val weakActivity = WeakReference(activity)
+        val density = activity.resources.displayMetrics.density
+        val minDistancePx = SWIPE_MIN_DISTANCE_DP * density
+        val minVelocityPx = SWIPE_MIN_VELOCITY_DP * density
+
+        return GestureDetector(
+            activity,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onFling(
+                    e1: MotionEvent?,
+                    e2: MotionEvent,
+                    velocityX: Float,
+                    velocityY: Float
+                ): Boolean {
+                    val start = e1 ?: return false
+                    val diffX = e2.x - start.x
+                    val diffY = e2.y - start.y
+                    val isLeftSwipe =
+                        diffX < -minDistancePx &&
+                            abs(diffX) > abs(diffY) * SWIPE_AXIS_RATIO &&
+                            abs(velocityX) > minVelocityPx
+                    if (!isLeftSwipe) return false
+
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val previous = lastLeftSwipeMs
+                    if (previous > 0L && now - previous <= DOUBLE_SWIPE_WINDOW_MS) {
+                        lastLeftSwipeMs = 0L
+                        weakActivity.get()?.let { target ->
+                            if (!target.isFinishing && !target.isDestroyed) {
+                                openLockedChats(target)
+                            }
+                        }
+                    } else {
+                        lastLeftSwipeMs = now
+                    }
+                    return false
+                }
+            }
+        )
     }
 
     private fun isLockedChatsEntryView(view: View): Boolean {
@@ -156,6 +232,10 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
     companion object {
         const val PREF_KEY = "hide_locked_chats"
         private const val VISIBILITY_MASK = 0x0000000C
+        private const val SWIPE_MIN_DISTANCE_DP = 72f
+        private const val SWIPE_MIN_VELOCITY_DP = 240f
+        private const val SWIPE_AXIS_RATIO = 1.25f
+        private const val DOUBLE_SWIPE_WINDOW_MS = 1200L
         private const val DEFAULT_LOCKED_ACTIVITY =
             "com.whatsapp.conversation.conversationslist.LockedConversationsActivity"
 

@@ -319,8 +319,10 @@
     <string name="reset_settings">Reset Settings</string>
     <string name="configs_reset">Settings reseted</string>
     <string name="hide_locked_chats">Hide Locked Chats</string>
-    <string name="hide_locked_chats_sum">Hide the locked chats option from the home screen and open it from the 3-dot menu</string>
+    <string name="hide_locked_chats_sum">Hide the locked chats option from the home screen. Double swipe left on home or use the 3-dot menu to open</string>
     <string name="locked_chats_menu_title">Locked chats</string>
+    <string name="custom_profile_photo">Custom Profile Photo</string>
+    <string name="custom_profile_photo_sum">Set a custom local photo for any contact or group and view both the set and real photos on their profile</string>
     <string name="msg_text_status_not_downloadable">Text status is not downloadable!</string>
     <string name="failed_save_directory">Unable to save files in this folder, select another location</string>
     <string name="unable_to_read_this_file">Unable to read this file</string>

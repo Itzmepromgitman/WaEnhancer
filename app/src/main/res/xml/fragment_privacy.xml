@@ -39,6 +39,11 @@
             app:summary="@string/hide_locked_chats_sum"
             app:title="@string/hide_locked_chats" />
 
+        <rikka.material.preference.MaterialSwitchPreference
+            app:key="custom_profile_photo"
+            app:summary="@string/custom_profile_photo_sum"
+            app:title="@string/custom_profile_photo" />
+
     </PreferenceCategory>
 
 

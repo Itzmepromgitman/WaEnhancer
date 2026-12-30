@@ -614,7 +614,24 @@ object FeatureCatalog {
             "chats",
             "hide",
             "hidden",
+            "swipe",
             "menu"
+        )
+        add(
+            catalog,
+            context,
+            "custom_profile_photo",
+            R.string.custom_profile_photo,
+            R.string.custom_profile_photo_sum,
+            category,
+            fragment,
+            null,
+            "profile",
+            "photo",
+            "avatar",
+            "dp",
+            "custom",
+            "contact"
         )
         add(
             catalog,

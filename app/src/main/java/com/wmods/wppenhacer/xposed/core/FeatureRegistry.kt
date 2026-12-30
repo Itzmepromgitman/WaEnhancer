@@ -38,6 +38,7 @@ import com.wmods.wppenhacer.xposed.features.listeners.ConversationItemListener
 import com.wmods.wppenhacer.xposed.features.media.AudioSpeedControl
 import com.wmods.wppenhacer.xposed.features.media.CallRecording
 import com.wmods.wppenhacer.xposed.features.media.DownloadCoverPhoto
+import com.wmods.wppenhacer.xposed.features.media.CustomProfilePhoto
 import com.wmods.wppenhacer.xposed.features.media.DownloadProfile
 import com.wmods.wppenhacer.xposed.features.media.DownloadViewOnce
 import com.wmods.wppenhacer.xposed.features.media.MediaPreview
@@ -127,6 +128,7 @@ internal object FeatureRegistry {
         DownloadViewOnce::class.java,
         Channels::class.java,
         DownloadProfile::class.java,
+        CustomProfilePhoto::class.java,
         DownloadCoverPhoto::class.java,
         TickReceiptInfo::class.java,
         ChatFilters::class.java,
