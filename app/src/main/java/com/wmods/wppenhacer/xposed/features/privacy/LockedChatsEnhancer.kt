@@ -33,25 +33,29 @@ class LockedChatsEnhancer(classLoader: ClassLoader, preferences: SharedPreferenc
     private val pendingInitialItem = Collections.synchronizedMap(WeakHashMap<Any, Int>())
 
     override fun doHook() {
-        if (!xprefs.getBoolean("lockedchats_enhancer", false)) return
+        val enhancerEnabled = xprefs.getBoolean("lockedchats_enhancer", false)
+        val hideLockedEnabled = xprefs.getBoolean("hide_locked_chats", false)
+        if (!enhancerEnabled && !hideLockedEnabled) return
 
-        val jidNotifications = Unobfuscator.loadNotificationMethod(classLoader)
-        val lockedChatsMethod = Unobfuscator.loadLockedChatsMethod(classLoader)
-        val suppressLockedChats = ThreadLocal.withInitial { false }
+        if (enhancerEnabled) {
+            val jidNotifications = Unobfuscator.loadNotificationMethod(classLoader)
+            val lockedChatsMethod = Unobfuscator.loadLockedChatsMethod(classLoader)
+            val suppressLockedChats = ThreadLocal.withInitial { false }
 
-        jidNotifications.hook {
-            before {
-                suppressLockedChats.set(true)
+            jidNotifications.hook {
+                before {
+                    suppressLockedChats.set(true)
+                }
+                after {
+                    suppressLockedChats.remove()
+                }
             }
-            after {
-                suppressLockedChats.remove()
-            }
-        }
 
-        lockedChatsMethod.hook {
-            before {
-                if (suppressLockedChats.get() == true) {
-                    result = ArrayList<Any?>()
+            lockedChatsMethod.hook {
+                before {
+                    if (suppressLockedChats.get() == true) {
+                        result = ArrayList<Any?>()
+                    }
                 }
             }
         }
@@ -80,39 +84,41 @@ class LockedChatsEnhancer(classLoader: ClassLoader, preferences: SharedPreferenc
             }
         }
 
-        runCatching {
-            Unobfuscator.loadCallsHistoryBuildMethod(classLoader).hook {
-                before {
-                    val lockedIdentifiers = getLockedIdentifiers(lockedChatsField)
-                    if (lockedIdentifiers.isEmpty()) return@before
-                    val history = args.getOrNull(2)
-                    val filteredHistory = filterCallHistory(history, lockedIdentifiers)
-                    if (filteredHistory !== history) {
-                        args[2] = filteredHistory
+        if (enhancerEnabled) {
+            runCatching {
+                Unobfuscator.loadCallsHistoryBuildMethod(classLoader).hook {
+                    before {
+                        val lockedIdentifiers = getLockedIdentifiers(lockedChatsField)
+                        if (lockedIdentifiers.isEmpty()) return@before
+                        val history = args.getOrNull(2)
+                        val filteredHistory = filterCallHistory(history, lockedIdentifiers)
+                        if (filteredHistory !== history) {
+                            args[2] = filteredHistory
+                        }
                     }
                 }
-            }
-        }.onFailure { logDebug(it) }
+            }.onFailure { logDebug(it) }
 
-        Unobfuscator.loadLoadedContactsMethod(classLoader)?.hook {
-            before {
-                val model = args[0] ?: return@before
-                val listFields = ReflectionUtils.getDeclaredFieldsByExtendType(
-                    model.javaClass, List::class.java, instanceOnly = true
-                )
-                if (listFields.isEmpty()) return@before
-                val lockedIdentifiers = getLockedIdentifiers(lockedChatsField)
-                if (lockedIdentifiers.isEmpty()) return@before
-                for (listField in listFields) {
-                    val list = listField.get(model) as? List<*> ?: continue
-                    if (list.none { WaContactWpp.TYPE.isInstance(it) }) continue
-                    val filteredList = list.filter {
-                        if (!WaContactWpp.TYPE.isInstance(it)) return@filter true
-                        val userJid = WaContactWpp(it).userJid
-                        !isUserLocked(userJid, lockedIdentifiers)
-                    }
-                    if (filteredList.size != list.size) {
-                        listField.set(model, filteredList)
+            Unobfuscator.loadLoadedContactsMethod(classLoader)?.hook {
+                before {
+                    val model = args[0] ?: return@before
+                    val listFields = ReflectionUtils.getDeclaredFieldsByExtendType(
+                        model.javaClass, List::class.java, instanceOnly = true
+                    )
+                    if (listFields.isEmpty()) return@before
+                    val lockedIdentifiers = getLockedIdentifiers(lockedChatsField)
+                    if (lockedIdentifiers.isEmpty()) return@before
+                    for (listField in listFields) {
+                        val list = listField.get(model) as? List<*> ?: continue
+                        if (list.none { WaContactWpp.TYPE.isInstance(it) }) continue
+                        val filteredList = list.filter {
+                            if (!WaContactWpp.TYPE.isInstance(it)) return@filter true
+                            val userJid = WaContactWpp(it).userJid
+                            !isUserLocked(userJid, lockedIdentifiers)
+                        }
+                        if (filteredList.size != list.size) {
+                            listField.set(model, filteredList)
+                        }
                     }
                 }
             }
@@ -170,7 +176,9 @@ class LockedChatsEnhancer(classLoader: ClassLoader, preferences: SharedPreferenc
         }.onFailure { logDebug(it) }
 
         hookStatusPlaybackCarousel(lockedChatsField)
-        hookMissedCallNotification(lockedChatsField)
+        if (enhancerEnabled) {
+            hookMissedCallNotification(lockedChatsField)
+        }
     }
 
     private fun hookMissedCallNotification(lockedChatsField: Field) {
