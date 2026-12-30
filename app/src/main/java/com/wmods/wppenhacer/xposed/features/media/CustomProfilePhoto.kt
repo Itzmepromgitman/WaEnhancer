@@ -16,6 +16,7 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.Menu
@@ -35,6 +36,7 @@ import com.wmods.wppenhacer.xposed.core.components.AlertDialogWpp
 import com.wmods.wppenhacer.xposed.core.components.FMessageWpp
 import com.wmods.wppenhacer.xposed.core.components.WaContactWpp
 import com.wmods.wppenhacer.xposed.core.devkit.Unobfuscator
+import com.wmods.wppenhacer.xposed.features.listeners.ContactItemListener
 import com.wmods.wppenhacer.xposed.utils.DesignUtils
 import com.wmods.wppenhacer.xposed.utils.ReflectionUtils
 import com.wmods.wppenhacer.xposed.utils.Utils
@@ -62,6 +64,10 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
     private val pendingJidByActivity = WeakHashMap<Activity, String>()
     private val boundKeyByCard = WeakHashMap<LinearLayout, String>()
     private val customPhotoIndex = ConcurrentHashMap<String, File>()
+    private val avatarBitmapCache = LruCache<String, Bitmap>(32)
+
+    @Volatile
+    private var contactPhotoId: Int = 0
 
     @Volatile
     private var enabled: Boolean = false
@@ -71,11 +77,63 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
 
     override fun doHook() {
         enabled = xprefs.getBoolean(PREF_KEY, false)
+        contactPhotoId = Utils.getID("contact_photo", "id")
         preloadCustomPhotoIndex()
         hookProfilePhotoStream()
+        installContactListHook()
         installInfoCard(".ContactInfoActivity", "jid.UserJid")
         installInfoCard(".GroupChatInfoActivity", "jid.GroupJid")
-        log("CustomProfilePhoto initialized (enabled=$enabled, cachedPhotos=${customPhotoIndex.size})")
+        log("CustomProfilePhoto initialized (enabled=$enabled, cachedPhotos=${customPhotoIndex.size}, contactPhotoId=$contactPhotoId)")
+    }
+
+    private fun installContactListHook() {
+        ContactItemListener.contactListeners.add(object : ContactItemListener.OnContactItemListener() {
+            override fun onBind(waContact: WaContactWpp?, view: View?) {
+                if (!enabled || waContact == null || view == null) return
+                if (customPhotoIndex.isEmpty()) return
+
+                val jidKey = runCatching {
+                    val userJid = waContact.userJid
+                    userJid.phoneRawString ?: userJid.userRawString
+                }.getOrNull() ?: return
+
+                val photoId = if (contactPhotoId > 0) contactPhotoId else {
+                    Utils.getID("contact_photo", "id").also { contactPhotoId = it }
+                }
+                if (photoId <= 0) return
+                val imageView = view.findViewById<ImageView>(photoId) ?: return
+
+                val safeKey = sanitizeKey(jidKey)
+                val customFile = customPhotoIndex[safeKey]
+                if (customFile == null) {
+                    if (imageView.tag != null) imageView.tag = null
+                    return
+                }
+
+                val cacheKey = "$safeKey:${customFile.lastModified()}"
+                val cached = avatarBitmapCache.get(cacheKey)
+                if (cached != null && !cached.isRecycled) {
+                    imageView.setImageBitmap(cached)
+                    return
+                }
+
+                // Decode & cache off the UI thread, then apply immediately if still bound to this view
+                val weakIv = WeakReference(imageView)
+                imageView.tag = cacheKey
+                Utils.executor.execute {
+                    val sampled = decodeSampledFromFile(customFile, THUMB_PX) ?: return@execute
+                    val circular = makeCircularBitmap(sampled)
+                    if (circular !== sampled) sampled.recycle()
+                    avatarBitmapCache.put(cacheKey, circular)
+                    mainHandler.post {
+                        val iv = weakIv.get() ?: return@post
+                        if (iv.tag == cacheKey && !circular.isRecycled) {
+                            iv.setImageBitmap(circular)
+                        }
+                    }
+                }
+            }
+        })
     }
 
     override fun getPluginName(): String = "Custom Profile Photo"
