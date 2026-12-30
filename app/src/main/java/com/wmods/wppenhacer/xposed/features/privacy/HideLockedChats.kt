@@ -3,12 +3,17 @@ package com.wmods.wppenhacer.xposed.features.privacy
 import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
-import android.view.GestureDetector
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ListView
+import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
 import com.highcapable.kavaref.KavaRef.Companion.resolve
 import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.wmods.wppenhacer.R
@@ -21,7 +26,7 @@ import com.wmods.wppenhacer.xposed.features.others.MenuHome
 import com.wmods.wppenhacer.xposed.utils.Utils
 import org.luckypray.dexkit.query.enums.StringMatchType
 import java.lang.ref.WeakReference
-import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -32,46 +37,56 @@ import kotlin.math.abs
 class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) :
     Feature(classLoader, preferences) {
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val idMatchCache = ConcurrentHashMap<Int, Boolean>()
+
+    @Volatile
+    private var enabled: Boolean = false
+
     @Volatile
     private var lockedActivityClass: Class<*>? = null
 
     @Volatile
-    private var resolvedIds: Set<Int> = emptySet()
+    private var capturedLockedRowRef: WeakReference<View>? = null
 
     @Volatile
-    private var resolvedBannerClasses: Set<Class<*>> = emptySet()
-
-    private val detectors = WeakHashMap<Activity, GestureDetector>()
+    private var lockedLabelLower: String? = null
 
     @Volatile
-    private var lastActivityRef: WeakReference<Activity>? = null
+    private var downX: Float = 0f
 
     @Volatile
-    private var lastDetector: GestureDetector? = null
+    private var downY: Float = 0f
 
     @Volatile
     private var lastLeftSwipeMs: Long = 0L
 
     override fun doHook() {
-        if (!xprefs.getBoolean(PREF_KEY, false)) return
-
-        resolvedIds = resolveLockedViewIds()
-        resolvedBannerClasses = resolveLockedBannerClasses()
+        enabled = xprefs.getBoolean(PREF_KEY, false)
         lockedActivityClass = resolveLockedConversationsActivity()
+        lockedLabelLower = resolveLockedLabel()
 
+        // Always register so late-synced preferences take effect immediately
         MenuHome.addMenuItem(HomeButton.LOCKED_CHATS, ::insertLockedChatsMenuItem)
-        if (resolvedIds.isNotEmpty() || resolvedBannerClasses.isNotEmpty()) {
-            hookHideLockedBanner()
-        }
+        hookHomeLifecycle()
+        hookHideLockedBanner()
         hookDoubleLeftSwipe()
+        log("HideLockedChats initialized (enabled=$enabled, label=$lockedLabelLower)")
     }
 
     override fun getPluginName(): String = "Hide Locked Chats"
 
+    private fun refreshEnabled(): Boolean {
+        val current = xprefs.getBoolean(PREF_KEY, false)
+        enabled = current
+        return current
+    }
+
     private fun insertLockedChatsMenuItem(menu: Menu, activity: Activity): MenuItem? {
-        if (!xprefs.getBoolean(PREF_KEY, false)) return null
+        if (!refreshEnabled()) return null
         val item = menu.add(0, 0, 0, R.string.locked_chats_menu_title)
-        val icon = Utils.application.getDrawable(R.drawable.ic_privacy)
+        val icon = runCatching { activity.getDrawable(R.drawable.ic_privacy) }.getOrNull()
+            ?: runCatching { Utils.application.getDrawable(R.drawable.ic_privacy) }.getOrNull()
         if (icon != null) {
             item.icon = icon
         }
@@ -82,30 +97,43 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         return item
     }
 
-    private fun openLockedChats(activity: Activity) {
-        try {
-            val targetClass = lockedActivityClass ?: resolveLockedConversationsActivity()
-            lockedActivityClass = targetClass
-            val className = targetClass?.name ?: DEFAULT_LOCKED_ACTIVITY
-            val intent = Intent().apply {
-                setClassName(Utils.application.packageName, className)
+    private fun hookHomeLifecycle() {
+        WppCore.addListenerActivity { activity, state ->
+            if (!WppCore.homeActivityClass.isInstance(activity)) return@addListenerActivity
+            if (state != WppCore.ActivityChangeState.ChangeType.STARTED &&
+                state != WppCore.ActivityChangeState.ChangeType.RESUMED
+            ) return@addListenerActivity
+
+            if (!refreshEnabled()) return@addListenerActivity
+            if (lockedLabelLower == null) {
+                lockedLabelLower = resolveLockedLabel()
             }
-            activity.startActivity(intent)
-        } catch (t: Throwable) {
-            logDebug(t)
-            Utils.showToast(t.message ?: "Unable to open locked chats")
+
+            val weakActivity = WeakReference(activity)
+            for (delayMs in longArrayOf(150L, 600L, 1400L)) {
+                mainHandler.postDelayed({
+                    val act = weakActivity.get() ?: return@postDelayed
+                    if (act.isFinishing || act.isDestroyed) return@postDelayed
+                    if (!enabled) return@postDelayed
+                    scanAndHideLockedRow(act.window?.decorView)
+                }, delayMs)
+            }
         }
     }
 
     private fun hookHideLockedBanner() {
         ViewHookDispatcher.onAttachedToWindow(this) { view ->
+            if (!enabled) return@onAttachedToWindow
             if (!isLockedChatsEntryView(view)) return@onAttachedToWindow
+            capturedLockedRowRef = WeakReference(view)
             collapseView(view)
         }
 
         ViewHookDispatcher.onSetFlags(this) { view, flags, mask ->
+            if (!enabled) return@onSetFlags flags
             if ((mask and VISIBILITY_MASK) == 0) return@onSetFlags flags
             if (!isLockedChatsEntryView(view)) return@onSetFlags flags
+            capturedLockedRowRef = WeakReference(view)
             (flags and VISIBILITY_MASK.inv()) or View.GONE
         }
     }
@@ -118,77 +146,141 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
                 parameters(MotionEvent::class.java)
             }.hook {
                 before {
+                    if (!enabled) return@before
                     val event = args.getOrNull(0) as? MotionEvent ?: return@before
                     val activity = instance as? Activity ?: return@before
-                    // Lock-free fast path for the active HomeActivity instance
-                    val detector = if (lastActivityRef?.get() === activity && lastDetector != null) {
-                        lastDetector!!
-                    } else {
-                        synchronized(detectors) {
-                            detectors.getOrPut(activity) { createSwipeDetector(activity) }.also {
-                                lastActivityRef = WeakReference(activity)
-                                lastDetector = it
+
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downX = event.x
+                            downY = event.y
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            val diffX = event.x - downX
+                            val diffY = event.y - downY
+                            val density = activity.resources.displayMetrics.density
+                            val minDistancePx = SWIPE_MIN_DISTANCE_DP * density
+
+                            val isLeftSwipe =
+                                diffX < -minDistancePx && abs(diffX) > abs(diffY) * SWIPE_AXIS_RATIO
+                            if (!isLeftSwipe) return@before
+
+                            val now = SystemClock.elapsedRealtime()
+                            val prev = lastLeftSwipeMs
+                            if (prev > 0L && now - prev <= DOUBLE_SWIPE_WINDOW_MS) {
+                                lastLeftSwipeMs = 0L
+                                openLockedChats(activity)
+                            } else {
+                                lastLeftSwipeMs = now
                             }
                         }
                     }
-                    detector.onTouchEvent(event)
                 }
             }
-        }.onFailure { logDebug(it) }
+        }.onFailure { log(it) }
     }
 
-    private fun createSwipeDetector(activity: Activity): GestureDetector {
-        val weakActivity = WeakReference(activity)
-        val density = activity.resources.displayMetrics.density
-        val minDistancePx = SWIPE_MIN_DISTANCE_DP * density
-        val minVelocityPx = SWIPE_MIN_VELOCITY_DP * density
+    private fun openLockedChats(activity: Activity) {
+        // First try invoking the captured native row (preserves WhatsApp's own auth/extras)
+        val captured = capturedLockedRowRef?.get()
+        if (captured != null) {
+            val clicked = runCatching { captured.performClick() }.getOrDefault(false)
+            if (clicked) return
+        }
 
-        return GestureDetector(
-            activity,
-            object : GestureDetector.SimpleOnGestureListener() {
-                override fun onFling(
-                    e1: MotionEvent?,
-                    e2: MotionEvent,
-                    velocityX: Float,
-                    velocityY: Float
-                ): Boolean {
-                    val start = e1 ?: return false
-                    val diffX = e2.x - start.x
-                    val diffY = e2.y - start.y
-                    val isLeftSwipe =
-                        diffX < -minDistancePx &&
-                            abs(diffX) > abs(diffY) * SWIPE_AXIS_RATIO &&
-                            abs(velocityX) > minVelocityPx
-                    if (!isLeftSwipe) return false
-
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    val previous = lastLeftSwipeMs
-                    if (previous > 0L && now - previous <= DOUBLE_SWIPE_WINDOW_MS) {
-                        lastLeftSwipeMs = 0L
-                        weakActivity.get()?.let { target ->
-                            if (!target.isFinishing && !target.isDestroyed) {
-                                openLockedChats(target)
-                            }
-                        }
-                    } else {
-                        lastLeftSwipeMs = now
-                    }
-                    return false
-                }
+        try {
+            val targetClass = lockedActivityClass ?: resolveLockedConversationsActivity()
+            lockedActivityClass = targetClass
+            val className = targetClass?.name ?: DEFAULT_LOCKED_ACTIVITY
+            val intent = Intent().apply {
+                setClassName(Utils.application.packageName, className)
             }
-        )
+            activity.startActivity(intent)
+        } catch (t: Throwable) {
+            log(t)
+            Utils.showToast("Unable to open locked chats: ${t.message}")
+        }
     }
 
     private fun isLockedChatsEntryView(view: View): Boolean {
         val id = view.id
-        if (id > 0 && resolvedIds.contains(id)) return true
-        val bannerClasses = resolvedBannerClasses
-        if (bannerClasses.isNotEmpty() && bannerClasses.any { it.isInstance(view) }) return true
+        if (id > 0) {
+            val cached = idMatchCache[id]
+            if (cached != null) return cached
+            val matched = checkResourceNameMatches(view, id)
+            idMatchCache[id] = matched
+            if (matched) return true
+        }
+        return false
+    }
+
+    private fun checkResourceNameMatches(view: View, id: Int): Boolean {
+        val entryName = runCatching {
+            view.resources.getResourceEntryName(id).lowercase()
+        }.getOrNull() ?: return false
+        return entryName.contains("locked_chat") ||
+            entryName.contains("chat_lock") ||
+            entryName.contains("locked_folder")
+    }
+
+    private fun scanAndHideLockedRow(root: View?) {
+        if (root !is ViewGroup) return
+        val labels = HashSet<String>().apply {
+            add("locked chats")
+            lockedLabelLower?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }
+        walkForLockedRow(root, labels, depth = 0)
+    }
+
+    private fun walkForLockedRow(group: ViewGroup, labels: Set<String>, depth: Int) {
+        if (depth > 8) return
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i) ?: continue
+            if (child is ListView || child is RecyclerView) {
+                scanListForLockedRow(child as ViewGroup, labels)
+                continue
+            }
+            if (child is ViewGroup) {
+                if (isLockedChatsEntryView(child)) {
+                    capturedLockedRowRef = WeakReference(child)
+                    collapseView(child)
+                    continue
+                }
+                walkForLockedRow(child, labels, depth + 1)
+            }
+        }
+    }
+
+    private fun scanListForLockedRow(list: ViewGroup, labels: Set<String>) {
+        // Locked chats banner is always near the top of the conversations list
+        val limit = minOf(list.childCount, 8)
+        for (i in 0 until limit) {
+            val row = list.getChildAt(i) ?: continue
+            if (isLockedChatsEntryView(row) || rowContainsExactLabel(row, labels, depth = 0)) {
+                capturedLockedRowRef = WeakReference(row)
+                collapseView(row)
+            }
+        }
+    }
+
+    private fun rowContainsExactLabel(view: View, labels: Set<String>, depth: Int): Boolean {
+        if (depth > 4) return false
+        if (view is TextView) {
+            val txt = view.text?.toString()?.trim()?.lowercase() ?: return false
+            return txt in labels
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                if (rowContainsExactLabel(view.getChildAt(i), labels, depth + 1)) return true
+            }
+        }
         return false
     }
 
     private fun collapseView(view: View) {
-        view.visibility = View.GONE
+        if (view.visibility != View.GONE) {
+            view.visibility = View.GONE
+        }
         val lp = view.layoutParams ?: return
         var changed = false
         if (lp.height != 0) {
@@ -207,31 +299,15 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
         }
     }
 
-    private fun resolveLockedViewIds(): Set<Int> {
-        val ids = HashSet<Int>()
-        for (name in LOCKED_VIEW_ID_NAMES) {
-            val id = Utils.getID(name, "id")
-            if (id > 0) ids.add(id)
-        }
-        return ids
-    }
-
-    private fun resolveLockedBannerClasses(): Set<Class<*>> {
-        val classes = HashSet<Class<*>>()
-        for (suffix in LOCKED_BANNER_CLASS_SUFFIXES) {
-            runCatching {
-                Unobfuscator.findFirstClassUsingName(
-                    classLoader,
-                    StringMatchType.EndsWith,
-                    suffix
-                )
-            }.getOrNull()?.let { clazz ->
-                if (View::class.java.isAssignableFrom(clazz)) {
-                    classes.add(clazz)
-                }
+    private fun resolveLockedLabel(): String? {
+        for (name in LOCKED_STRING_NAMES) {
+            val id = Utils.getID(name, "string")
+            if (id > 0) {
+                val text = runCatching { Utils.application.getString(id).trim().lowercase() }.getOrNull()
+                if (!text.isNullOrBlank()) return text
             }
         }
-        return classes
+        return null
     }
 
     private fun resolveLockedConversationsActivity(): Class<*>? {
@@ -241,36 +317,23 @@ class HideLockedChats(classLoader: ClassLoader, preferences: SharedPreferences) 
                 StringMatchType.EndsWith,
                 "LockedConversationsActivity"
             )
-        }.onFailure { logDebug(it) }.getOrNull()
+        }.onFailure { log(it) }.getOrNull()
     }
 
     companion object {
         const val PREF_KEY = "hide_locked_chats"
         private const val VISIBILITY_MASK = 0x0000000C
-        private const val SWIPE_MIN_DISTANCE_DP = 72f
-        private const val SWIPE_MIN_VELOCITY_DP = 240f
-        private const val SWIPE_AXIS_RATIO = 1.25f
-        private const val DOUBLE_SWIPE_WINDOW_MS = 1200L
+        private const val SWIPE_MIN_DISTANCE_DP = 60f
+        private const val SWIPE_AXIS_RATIO = 1.2f
+        private const val DOUBLE_SWIPE_WINDOW_MS = 1500L
         private const val DEFAULT_LOCKED_ACTIVITY =
             "com.whatsapp.conversation.conversationslist.LockedConversationsActivity"
 
-        private val LOCKED_VIEW_ID_NAMES = arrayOf(
-            "locked_chats_banner",
-            "locked_chats_row",
-            "locked_chats_entry_point",
-            "locked_folder_row",
-            "locked_folder_banner",
-            "locked_folder_container",
-            "chat_lock_entry_point",
-            "chat_lock_banner",
-            "conversations_row_locked_chats",
-            "conversations_row_chat_lock"
-        )
-
-        private val LOCKED_BANNER_CLASS_SUFFIXES = arrayOf(
-            "LockedFolderBannerView",
-            "LockedChatsBannerView",
-            "ChatLockBannerView"
+        private val LOCKED_STRING_NAMES = arrayOf(
+            "locked_chats",
+            "chat_lock_folder_title",
+            "chat_lock_entry_point_title",
+            "locked_chats_folder_title"
         )
     }
 }

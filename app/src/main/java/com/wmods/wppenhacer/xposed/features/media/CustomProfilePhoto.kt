@@ -18,13 +18,17 @@ import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.widget.NestedScrollView
 import com.highcapable.kavaref.KavaRef.Companion.resolve
 import com.highcapable.yukihookapi.extension.kavaref.hook
+import com.wmods.wppenhacer.R
 import com.wmods.wppenhacer.xposed.core.Feature
 import com.wmods.wppenhacer.xposed.core.WppCore
 import com.wmods.wppenhacer.xposed.core.components.AlertDialogWpp
@@ -49,13 +53,7 @@ import kotlin.math.min
  * Lets the user assign a custom local profile photo to any contact or group.
  * When a contact's profile screen (ContactInfoActivity / GroupChatInfoActivity)
  * is opened, both the custom "Set photo" and the contact's "Real photo" are
- * displayed side by side with controls to change or reset the photo.
- *
- * Performance:
- * - Uses an in-memory [ConcurrentHashMap] index so profile photo stream hooks
- *   perform O(1) lookup with zero disk stat() syscalls or Regex allocations.
- * - Uses two-pass [BitmapFactory.Options] downsampling to avoid decoding huge
- *   gallery images into memory when saving or rendering circular thumbnails.
+ * displayed side by side inside a card AND accessible via the 3-dot menu.
  */
 class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreferences) :
     Feature(classLoader, preferences) {
@@ -66,21 +64,30 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
     private val customPhotoIndex = ConcurrentHashMap<String, File>()
 
     @Volatile
+    private var enabled: Boolean = false
+
+    @Volatile
     private var getProfilePhotoMethod: Method? = null
 
     override fun doHook() {
-        if (!xprefs.getBoolean(PREF_KEY, false)) return
-
+        enabled = xprefs.getBoolean(PREF_KEY, false)
         preloadCustomPhotoIndex()
         hookProfilePhotoStream()
         installInfoCard(".ContactInfoActivity", "jid.UserJid")
         installInfoCard(".GroupChatInfoActivity", "jid.GroupJid")
+        log("CustomProfilePhoto initialized (enabled=$enabled, cachedPhotos=${customPhotoIndex.size})")
     }
 
     override fun getPluginName(): String = "Custom Profile Photo"
 
+    private fun refreshEnabled(): Boolean {
+        val current = xprefs.getBoolean(PREF_KEY, false)
+        enabled = current
+        return current
+    }
+
     private fun preloadCustomPhotoIndex() {
-        val dir = getPhotoDir()
+        val dir = runCatching { getPhotoDir() }.getOrNull() ?: return
         val files = dir.listFiles() ?: return
         for (file in files) {
             if (file.isFile && file.name.endsWith(".jpg") && file.length() > 0L) {
@@ -96,7 +103,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
             getProfilePhotoMethod = method
             method.hook {
                 before {
-                    // Fast path: skip immediately when no custom photos exist
+                    if (!enabled) return@before
                     if (customPhotoIndex.isEmpty()) return@before
                     if (bypassCustomPhoto.get() == true) return@before
                     val contactObj = args.firstOrNull { it != null && WaContactWpp.TYPE.isInstance(it) }
@@ -110,79 +117,163 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                     result = FileInputStream(customFile)
                 }
             }
-        }.onFailure { logDebug(it) }
+        }.onFailure { log(it) }
     }
 
     private fun installInfoCard(activitySuffix: String, jidSuffix: String) {
-        runCatching {
-            val activityClass = Unobfuscator.findFirstClassUsingName(
+        val activityClass = runCatching {
+            Unobfuscator.findFirstClassUsingName(
                 classLoader,
                 StringMatchType.EndsWith,
                 activitySuffix
             )
+        }.onFailure { log(it) }.getOrNull() ?: return
+
+        val jidMethod = runCatching {
             val jidClass = Unobfuscator.findFirstClassUsingName(
                 classLoader,
                 StringMatchType.EndsWith,
                 jidSuffix
             )
-            val jidMethod = ReflectionUtils.findMethodUsingFilter(activityClass) {
+            ReflectionUtils.findMethodUsingFilter(activityClass) {
                 it.parameterCount == 0 && jidClass.isAssignableFrom(it.returnType)
             }
+        }.onFailure { log(it) }.getOrNull()
 
-            hookActivityResult(activityClass)
+        hookActivityResult(activityClass)
+        hookOptionsMenu(activityClass, jidMethod)
 
-            WppCore.addListenerActivity { activity, state ->
-                if (!activityClass.isInstance(activity)) return@addListenerActivity
-                if (state != WppCore.ActivityChangeState.ChangeType.STARTED &&
-                    state != WppCore.ActivityChangeState.ChangeType.RESUMED
-                ) return@addListenerActivity
+        WppCore.addListenerActivity { activity, state ->
+            if (!activityClass.isInstance(activity)) return@addListenerActivity
+            if (state != WppCore.ActivityChangeState.ChangeType.STARTED &&
+                state != WppCore.ActivityChangeState.ChangeType.RESUMED
+            ) return@addListenerActivity
 
-                val weakActivity = WeakReference(activity)
-                fun attach(attempt: Int) {
-                    val current = weakActivity.get() ?: return
-                    if (current.isFinishing || current.isDestroyed) return
-                    val decor = current.window?.decorView as? ViewGroup ?: return
-                    val rawJidObj = runCatching {
-                        ReflectionUtils.callMethod(jidMethod, current)
-                    }.getOrNull()
-                    val jidKey = extractJidKey(rawJidObj) ?: return
+            if (!refreshEnabled()) return@addListenerActivity
 
-                    val existing = decor.findViewWithTag<LinearLayout>(CARD_TAG)
-                    if (existing != null) {
-                        val safeKey = sanitizeKey(jidKey)
-                        val stamp = customPhotoIndex[safeKey]?.lastModified() ?: 0L
-                        val boundKey = "$safeKey:$stamp"
-                        if (synchronized(boundKeyByCard) { boundKeyByCard[existing] } != boundKey) {
-                            bindCard(current, existing, rawJidObj, jidKey)
-                        }
-                        return
+            val weakActivity = WeakReference(activity)
+            fun attach(attempt: Int) {
+                val current = weakActivity.get() ?: return
+                if (current.isFinishing || current.isDestroyed) return
+                val decor = current.window?.decorView as? ViewGroup ?: return
+
+                val rawJidObj = runCatching {
+                    jidMethod?.let { ReflectionUtils.callMethod(it, current) }
+                }.getOrNull()
+                val jidKey = extractJidKey(rawJidObj, current)
+                if (jidKey.isNullOrBlank()) {
+                    if (attempt < 6) {
+                        mainHandler.postDelayed({ attach(attempt + 1) }, 220L)
                     }
-
-                    val hostId = Utils.getID("contact_info_security_card_layout", "id")
-                    val host = if (hostId > 0) current.findViewById<ViewGroup>(hostId) else null
-                    if (host == null) {
-                        if (attempt < 10) {
-                            mainHandler.postDelayed({ attach(attempt + 1) }, 180L)
-                        }
-                        return
-                    }
-
-                    val card = createCard(current)
-                    val lp = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        val side = dp(current, 12)
-                        val vert = dp(current, 8)
-                        setMargins(side, vert, side, vert)
-                    }
-                    host.addView(card, 0, lp)
-                    bindCard(current, card, rawJidObj, jidKey)
+                    return
                 }
 
-                attach(0)
+                val existing = decor.findViewWithTag<LinearLayout>(CARD_TAG)
+                if (existing != null) {
+                    val safeKey = sanitizeKey(jidKey)
+                    val stamp = customPhotoIndex[safeKey]?.lastModified() ?: 0L
+                    val boundKey = "$safeKey:$stamp"
+                    if (synchronized(boundKeyByCard) { boundKeyByCard[existing] } != boundKey) {
+                        bindCard(current, existing, rawJidObj, jidKey)
+                    }
+                    return
+                }
+
+                val host = findCardHost(current, decor)
+                if (host == null) {
+                    if (attempt < 10) {
+                        mainHandler.postDelayed({ attach(attempt + 1) }, 220L)
+                    }
+                    return
+                }
+
+                if (host.visibility != View.VISIBLE) {
+                    host.visibility = View.VISIBLE
+                }
+
+                val card = createCard(current)
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    val side = dp(current, 12)
+                    val vert = dp(current, 8)
+                    setMargins(side, vert, side, vert)
+                }
+                host.addView(card, 0, lp)
+                bindCard(current, card, rawJidObj, jidKey)
             }
-        }.onFailure { logDebug(it) }
+
+            attach(0)
+        }
+    }
+
+    private fun findCardHost(activity: Activity, decor: ViewGroup): ViewGroup? {
+        for (name in CARD_HOST_IDS) {
+            val id = Utils.getID(name, "id")
+            if (id > 0) {
+                val view = activity.window?.findViewById<ViewGroup>(id)
+                if (view != null) return view
+            }
+        }
+        return findFirstScrollableLinearLayout(decor, depth = 0)
+    }
+
+    private fun findFirstScrollableLinearLayout(group: ViewGroup, depth: Int): LinearLayout? {
+        if (depth > 8) return null
+        if (group is ScrollView || group is NestedScrollView) {
+            val child = group.getChildAt(0)
+            if (child is LinearLayout && child.orientation == LinearLayout.VERTICAL) {
+                return child
+            }
+        }
+        for (i in 0 until group.childCount) {
+            val child = group.getChildAt(i)
+            if (child is ViewGroup) {
+                findFirstScrollableLinearLayout(child, depth + 1)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun hookOptionsMenu(activityClass: Class<*>, jidMethod: Method?) {
+        runCatching {
+            activityClass.resolve().firstMethod {
+                name = "onCreateOptionsMenu"
+                superclass()
+                parameters(Menu::class.java)
+            }.hook {
+                after {
+                    if (!refreshEnabled()) return@after
+                    val menu = args.getOrNull(0) as? Menu ?: return@after
+                    val activity = instance as? Activity ?: return@after
+                    val item = menu.add(0, 0, 0, R.string.custom_profile_photo)
+                    val icon = runCatching { activity.getDrawable(R.drawable.ic_privacy) }.getOrNull()
+                    if (icon != null) item.icon = icon
+                    item.setOnMenuItemClickListener {
+                        val rawJidObj = runCatching {
+                            jidMethod?.let { ReflectionUtils.callMethod(it, activity) }
+                        }.getOrNull()
+                        val jidKey = extractJidKey(rawJidObj, activity)
+                        if (jidKey.isNullOrBlank()) {
+                            Utils.showToast("Could not determine contact JID")
+                        } else {
+                            showEditorDialog(activity, rawJidObj, jidKey)
+                        }
+                        true
+                    }
+                }
+            }
+        }.onFailure { log(it) }
+    }
+
+    private fun showEditorDialog(activity: Activity, rawJidObj: Any?, jidKey: String) {
+        val card = createCard(activity)
+        bindCard(activity, card, rawJidObj, jidKey)
+        AlertDialogWpp(activity)
+            .setView(card)
+            .setPositiveButton("Close") { dialog, _ -> dialog?.dismiss() }
+            .show()
     }
 
     private fun hookActivityResult(activityClass: Class<*>) {
@@ -203,13 +294,12 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                     } ?: return@before
 
                     if (resCode == Activity.RESULT_OK && data?.data != null) {
-                        val uri = data.data!!
-                        savePickedPhoto(activity, uri, jidKey)
+                        savePickedPhoto(activity, data.data!!, jidKey)
                     }
                     result = null
                 }
             }
-        }.onFailure { logDebug(it) }
+        }.onFailure { log(it) }
     }
 
     private fun savePickedPhoto(activity: Activity, uri: Uri, jidKey: String) {
@@ -236,7 +326,7 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                     }
                 }
             } catch (t: Throwable) {
-                logDebug(t)
+                log(t)
                 mainHandler.post {
                     Utils.showToast("Failed to save photo: ${t.message}")
                 }
@@ -531,8 +621,8 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
                 REQUEST_CODE_PICK_PFP
             )
         }.onFailure {
-            logDebug(it)
-            Utils.showToast("Unable to open image picker")
+            log(it)
+            Utils.showToast("Unable to open image picker: ${it.message}")
         }
     }
 
@@ -586,11 +676,28 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         return inSampleSize
     }
 
-    private fun extractJidKey(rawJidObj: Any?): String? {
-        if (rawJidObj == null) return null
+    private fun extractJidKey(rawJidObj: Any?, activity: Activity): String? {
+        if (rawJidObj != null) {
+            // Works for UserJid (contacts)
+            runCatching {
+                val userJid = FMessageWpp.UserJid(rawJidObj)
+                userJid.phoneRawString ?: userJid.userRawString
+            }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+
+            // Works for GroupJid or any other Jid subclass
+            runCatching {
+                val method = rawJidObj.javaClass.methods.firstOrNull {
+                    it.name == "getRawString" && it.parameterCount == 0
+                }
+                method?.invoke(rawJidObj) as? String
+            }.getOrNull()?.takeIf { it.contains("@") }?.let { return it }
+
+            val str = runCatching { rawJidObj.toString() }.getOrNull()
+            if (str != null && str.contains("@")) return str
+        }
+        // Fallback: Intent extra
         return runCatching {
-            val userJid = FMessageWpp.UserJid(rawJidObj)
-            userJid.phoneRawString ?: userJid.userRawString
+            activity.intent?.getStringExtra("jid")?.takeIf { it.contains("@") }
         }.getOrNull()
     }
 
@@ -648,6 +755,10 @@ class CustomProfilePhoto(classLoader: ClassLoader, preferences: SharedPreference
         private const val MAX_PHOTO_PX = 1024
         private const val THUMB_PX = 256
         private val SAFE_NAME_REGEX = Regex("[^a-zA-Z0-9_@.-]")
+        private val CARD_HOST_IDS = arrayOf(
+            "contact_info_security_card_layout",
+            "group_info_security_card_layout"
+        )
         private val bypassCustomPhoto = ThreadLocal.withInitial { false }
     }
 }
